@@ -179,3 +179,39 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
           compression-level: 1
+
+  analyze-existing-artifact:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Decompile OPLUS extension
+        run: |
+          set -euo pipefail
+          JAR="prior/matches/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          test -s "$JAR"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          mkdir -p reports
+          /tmp/jadx/bin/jadx --show-bad-code -d reports/jadx "$JAR" || true
+          find reports/jadx -type f | sort > reports/jadx-files.txt
+          grep -RniE 'OplusBTFactoryImpl|IOplusBluetoothInteropUtil|interopDatabase(Add|AddByName|Match|Remove)|OplusLeAudioWhiteList|interopDatabaseMatchNative' reports/jadx > reports/interop-callchain.txt || true
+          unzip -l "$JAR" > reports/extension-jar-contents.txt
+          echo "JAR size: $(stat -c %s "$JAR")" > reports/extension-summary.txt
+          head -n 500 reports/interop-callchain.txt || true
+      - name: Upload decompilation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-oplus-extension-decompilation
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 1
