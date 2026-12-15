@@ -36,6 +36,9 @@ jobs:
           unzip -q /tmp/jadx.zip -d /tmp/jadx
           chmod +x /tmp/jadx/bin/jadx
           /tmp/jadx/bin/jadx --show-bad-code --single-class com.android.settings.development.BluetoothLeAudioAllowListPreferenceController --single-class-output reports/BluetoothLeAudioAllowListPreferenceController.java reports/dex/classes3.dex >/tmp/controller.log 2>&1 || true
+          /tmp/jadx/bin/jadx --show-bad-code --single-class com.android.settings.development.DevelopmentSettingsDashboardFragment --single-class-output reports/DevelopmentSettingsDashboardFragment.java reports/dex/classes3.dex >/tmp/base-fragment.log 2>&1 || true
+          /tmp/jadx/bin/jadx --show-bad-code --single-class 'com.oplus.settings.feature.othersettings.development.OplusDevelopmentSettingsDashboardFragment' --single-class-output reports/OplusDevelopmentSettingsDashboardFragment.java reports/dex/classes3.dex >/tmp/oplus-fragment.log 2>&1 || true
+          /tmp/jadx/bin/jadx --show-bad-code --single-class 'com.android.settings.Settings$DevelopmentSettingsDashboardActivity' --single-class-output reports/DevelopmentSettingsDashboardActivity.java reports/dex/classes3.dex >/tmp/activity.log 2>&1 || true
           /tmp/jadx/bin/jadx --show-bad-code -j 4 -d reports/classes6 reports/dex/classes6.dex >/tmp/classes6.log 2>&1 || true
           grep -Rni -C 10 -E 'isBleAudioWhiteListEnable|persist.sys.oplus.bt.le_audio_white_list_enable|persist.bluetooth.leaudio.bypass_allow_list|bluetooth_bypass_leaudio_allowlist|le_audio_white_list_enable' reports > reports/settings-leaudio-references.txt || true
       - uses: actions/upload-artifact@v4
