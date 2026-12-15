@@ -8,6 +8,13 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothLeAudio;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.util.SparseArray;
+import java.util.Map;
 import android.bluetooth.BluetoothStatusCodes;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -30,6 +37,11 @@ import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH_CONNECT = 1001;
+    private static final int REQUEST_BLE_SCAN = 1002;
+    private static final long SCAN_DURATION_MS = 10000L;
+    private BluetoothLeScanner bleScanner;
+    private ScanCallback bleScanCallback;
+    private boolean scanRunning = false;
     private static final long PROFILE_TIMEOUT_MS = 12000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -82,7 +94,7 @@ public class MainActivity extends Activity {
         probeButton = new Button(this);
         probeButton.setText("执行完整蓝牙诊断");
         probeButton.setOnClickListener(v -> startProbe());
-        layout.addView(probeButton);
+        layout.addView(probeButton);\n\n        Button scanButton = new Button(this);\n        scanButton.setText("扫描 i7 BLE 广播（10 秒）");\n        scanButton.setOnClickListener(v -> startBleEvidenceScan());\n        layout.addView(scanButton);
 
         ScrollView scroll = new ScrollView(this);
         output = new TextView(this);
@@ -97,7 +109,7 @@ public class MainActivity extends Activity {
         registerStateReceiver();
         append("LE Audio Probe v5（只读诊断）");
         append("系统 API: " + Build.VERSION.SDK_INT);
-        append("不会主动连接/断开设备，不触发 UUID 重新发现，不修改系统设置。");
+        append("只读诊断：不会主动连接/断开设备，不修改系统设置。");
         append("建议：保持 i7 当前连接状态；先播放音乐，再点完整诊断。");
     }
 
@@ -155,6 +167,79 @@ public class MainActivity extends Activity {
         probeButton.setEnabled(false);
         requestProfile(BluetoothProfile.LE_AUDIO, generation);
         requestProfile(BluetoothProfile.A2DP, generation);
+    }
+
+
+    private void startBleEvidenceScan() {
+        if (adapter == null || !adapter.isEnabled()) { append("请先开启蓝牙。"); return; }
+        if (Build.VERSION.SDK_INT < 31) { append("BLE 扫描需要 Android 12+。"); return; }
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_BLE_SCAN);
+            return;
+        }
+        if (scanRunning) { append("扫描已经在进行。"); return; }
+        bleScanner = adapter.getBluetoothLeScanner();
+        if (bleScanner == null) { append("系统没有提供 BluetoothLeScanner。"); return; }
+        append("");
+        append("========== BLE 广播取证（10 秒） ==========");
+        append("请让 i7 保持开机并靠近手机；扫描结果会列出附近所有 BLE 设备。");
+        bleScanCallback = new ScanCallback() {
+            @Override public void onScanResult(int callbackType, ScanResult result) {
+                if (result != null) dumpScanResult(result);
+            }
+            @Override public void onBatchScanResults(List<ScanResult> results) {
+                if (results != null) for (ScanResult result : results) dumpScanResult(result);
+            }
+            @Override public void onScanFailed(int errorCode) {
+                scanRunning = false;
+                append("BLE 扫描失败，错误码：" + errorCode);
+            }
+        };
+        try {
+            ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+            bleScanner.startScan(null, settings, bleScanCallback);
+            scanRunning = true;
+            handler.postDelayed(() -> stopBleEvidenceScan(), SCAN_DURATION_MS);
+        } catch (Throwable t) { scanRunning = false; append("启动 BLE 扫描失败：" + describe(t)); }
+    }
+
+    private void stopBleEvidenceScan() {
+        if (!scanRunning || bleScanner == null || bleScanCallback == null) return;
+        try { bleScanner.stopScan(bleScanCallback); }
+        catch (Throwable t) { append("停止扫描时出现异常：" + describe(t)); }
+        scanRunning = false;
+        append("========== BLE 扫描结束 ==========");
+    }
+
+    private void dumpScanResult(ScanResult result) {
+        ScanRecord record = result.getScanRecord();
+        BluetoothDevice device = result.getDevice();
+        append("");
+        append("[BLE] " + safeName(device) + " / " + safeAddress(device) + " RSSI=" + result.getRssi()
+                + " connectable=" + (Build.VERSION.SDK_INT >= 26 ? result.isConnectable() : "API<26")
+                + " PHY=" + result.getPrimaryPhy() + "/" + result.getSecondaryPhy()
+                + " SID=" + (Build.VERSION.SDK_INT >= 26 ? result.getAdvertisingSid() : -1));
+        if (record == null) { append("  ScanRecord=null"); return; }
+        byte[] raw = record.getBytes();
+        append("  Raw AD (" + (raw == null ? 0 : raw.length) + " bytes): " + hex(raw));
+        append("  广播名称: " + record.getDeviceName());
+        List<ParcelUuid> uuids = record.getServiceUuids();
+        append("  Service UUIDs: " + (uuids == null ? "无" : uuids.toString()));
+        SparseArray<byte[]> manufacturers = record.getManufacturerSpecificData();
+        if (manufacturers != null) for (int i = 0; i < manufacturers.size(); i++)
+            append("  Manufacturer ID=0x" + Integer.toHexString(manufacturers.keyAt(i)) + " Data=" + hex(manufacturers.valueAt(i)));
+        Map<ParcelUuid, byte[]> serviceData = record.getServiceData();
+        if (serviceData != null) for (Map.Entry<ParcelUuid, byte[]> entry : serviceData.entrySet())
+            append("  Service Data " + entry.getKey() + ": " + hex(entry.getValue()));
+        append("  Tx Power=" + record.getTxPowerLevel() + " dBm");
+    }
+
+    private String hex(byte[] data) {
+        if (data == null || data.length == 0) return "(空)";
+        StringBuilder out = new StringBuilder();
+        for (byte b : data) out.append(String.format(java.util.Locale.US, "%02X ", b & 0xff));
+        return out.toString().trim();
     }
 
     private void appendDeviceBasics(BluetoothDevice device) {
@@ -395,7 +480,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
+        if (requestCode == REQUEST_BLE_SCAN) {\n            if (grantResults.length >= 2 && grantResults[0] == PackageManager.PERMISSION_GRANTED && grantResults[1] == PackageManager.PERMISSION_GRANTED) startBleEvidenceScan();\n            else append("未授予 BLE 扫描/定位权限，无法读取广播。");\n        } else if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) startProbe();
             else append("未授予附近设备权限，无法读取蓝牙状态。");
         }
