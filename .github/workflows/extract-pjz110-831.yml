@@ -36,7 +36,7 @@ jobs:
           OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
         run: |
           cat > /tmp/run_dumper.py <<'PY'
-          import httpx, os, sys
+          import httpx, sys
           original = httpx.Client
           def patched_client(*args, **kwargs):
               headers = dict(kwargs.pop("headers", {}) or {})
@@ -84,18 +84,23 @@ jobs:
             fi
           done
 
-          find extracted -type f -print0 |
-            xargs -0 -r grep -aIlE 'OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid' |
-            while IFS= read -r f; do
+          NEEDLES='OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid'
+          : > reports/scan-errors.txt
+          : > reports/matched-files.txt
+          while IFS= read -r -d '' f; do
+            if grep -aIlE "$NEEDLES" "$f" 2>>reports/scan-errors.txt; then
               rel="${f#extracted/}"
               mkdir -p "matches/$(dirname "$rel")"
               cp "$f" "matches/$rel"
-              strings -a "$f" |
-                grep -n -C 3 -E 'OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid'                 > "reports/$(echo "$rel" | tr '/' '_').strings.txt" || true
-            done
+              strings -a "$f" | grep -n -C 3 -E "$NEEDLES" > "reports/$(echo "$rel" | tr '/' '_').strings.txt" || true
+              printf '%s %s bytes\n' "$f" "$(stat -c %s "$f")" >> reports/matched-files.txt
+            fi
+          done < <(find extracted -type f -print0)
 
           echo "Matched files:"
-          find matches -type f -printf '%p %s bytes\n' | tee reports/matched-files.txt
+          cat reports/matched-files.txt
+          echo "File scan errors (if any):"
+          cat reports/scan-errors.txt || true
           test -n "$(find matches -type f -print -quit)"
 
       - name: Upload focused analysis bundle
