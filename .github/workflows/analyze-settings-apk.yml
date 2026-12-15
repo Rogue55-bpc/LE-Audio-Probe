@@ -1,0 +1,65 @@
+name: Analyze PJZ110 Settings APK
+
+on:
+  push:
+    paths:
+      - ".github/workflows/analyze-settings-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download existing firmware extraction artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fL -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" \
+            -o firmware-files.zip
+          unzip -q firmware-files.zip -d firmware
+          APK="$(find firmware -type f -path '*/Settings/Settings.apk' -o -name Settings.apk | head -n1)"
+          test -n "$APK"
+          mkdir -p input
+          cp "$APK" input/Settings.apk
+          sha256sum input/Settings.apk | tee settings-sha256.txt
+          ls -lh input/Settings.apk
+
+      - name: Install APK inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool default-jre-headless ripgrep
+
+      - name: Decode resources and DEX
+        run: |
+          set +e
+          mkdir -p report
+          apktool d -f input/Settings.apk -o decoded > report/apktool.log 2>&1
+          echo $? > report/apktool.exit
+          if [ -d decoded ]; then
+            rg -n -i -C 3 'bluetooth_bypass_leaudio_allowlist|bypass_allow_list|BluetoothLeAudioAllowListPreferenceController|bluetooth_development_settings' decoded > report/resource-and-smali-hits.txt || true
+            find decoded/res -type f -iname '*bluetooth*development*' -o -iname '*bluetooth*' 2>/dev/null | sort > report/bluetooth-resource-files.txt || true
+          fi
+          echo "APKTOOL_EXIT=$(cat report/apktool.exit)" | tee report/status.txt
+          cat report/apktool.log >> report/status.txt
+          if [ ! -s report/resource-and-smali-hits.txt ]; then
+            echo "No direct matches from apktool decode, or resource decode was unavailable." >> report/status.txt
+          fi
+
+      - name: Upload analysis report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-settings-apk-analysis
+          path: |
+            report/
+            settings-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
