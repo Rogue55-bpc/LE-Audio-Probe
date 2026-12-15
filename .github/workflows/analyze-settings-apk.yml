@@ -20,9 +20,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fL -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" \
+          curl -fL -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" \\
             -o firmware-files.zip
           unzip -q firmware-files.zip -d firmware
           APK="$(find firmware -type f -path '*/Settings/Settings.apk' -o -name Settings.apk | head -n1)"
@@ -37,33 +37,43 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y apktool default-jre-headless ripgrep
 
-      - name: Decode resources and DEX
+      - name: Decode and trace LE Audio preference registration
         run: |
           set +e
           mkdir -p report
           apktool d -f input/Settings.apk -o decoded > report/apktool.log 2>&1
           echo $? > report/apktool.exit
-          if [ -d decoded ]; then
-            rg -n -i -C 3 'bluetooth_bypass_leaudio_allowlist|bypass_allow_list|BluetoothLeAudioAllowListPreferenceController|bluetooth_development_settings' decoded > report/resource-and-smali-hits.txt || true
-            find decoded/res -type f -iname '*bluetooth*development*' -o -iname '*bluetooth*' 2>/dev/null | sort > report/bluetooth-resource-files.txt || true
-          fi
-          echo "APKTOOL_EXIT=$(cat report/apktool.exit)" | tee report/status.txt
-          cat report/apktool.log >> report/status.txt
-          if [ ! -s report/resource-and-smali-hits.txt ]; then
-            echo "No direct matches from apktool decode, or resource decode was unavailable." >> report/status.txt
-          fi
-          echo "===== STATUS ====="
-          cat report/status.txt
-          echo "===== MATCHES ====="
-          cat report/resource-and-smali-hits.txt 2>/dev/null || true
-          echo "===== RESOURCE FILES ====="
-          cat report/bluetooth-resource-files.txt 2>/dev/null || true
+          {
+            echo "APKTOOL_EXIT=$(cat report/apktool.exit)"
+            cat report/apktool.log
+          } > report/status.txt
+
+          # All exact occurrences of the preference key/controller, separated by layer.
+          rg -n -F 'BluetoothLeAudioAllowListPreferenceController' decoded/smali* > report/controller-references.txt 2>/dev/null || true
+          rg -n -F 'bluetooth_bypass_leaudio_allowlist' decoded/res decoded/smali* > report/preference-key-references.txt 2>/dev/null || true
+          rg -n -i 'DevelopmentSettingsDashboardFragment|bluetooth_development_settings|bluetooth_audio_category|BluetoothLeAudioAllowListPreferenceController' decoded/res decoded/smali* > report/developer-settings-registration-candidates.txt 2>/dev/null || true
+
+          # Identify all development settings XMLs and their preference/controller declarations.
+          find decoded/res -type f -path '*/xml/*' | grep -Ei 'develop|bluetooth' | sort > report/relevant-xml-files.txt
+          while IFS= read -r f; do
+            echo "===== $f ====="
+            rg -n -i -C 2 'bluetooth|controller|allowlist|allow_list|audio' "$f" || true
+          done < report/relevant-xml-files.txt > report/relevant-xml-content.txt
+
+          # Extract controller availability and registration-related smali context.
+          rg -n -F -C 10 'isAvailable()Z' decoded/smali*/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali > report/controller-availability.txt 2>/dev/null || true
+          rg -n -F -C 8 'BluetoothLeAudioAllowListPreferenceController' decoded/smali* > report/controller-registration-smali.txt 2>/dev/null || true
+
+          for f in report/controller-references.txt report/preference-key-references.txt report/developer-settings-registration-candidates.txt report/relevant-xml-files.txt report/relevant-xml-content.txt report/controller-availability.txt report/controller-registration-smali.txt; do
+            echo "===== $f ====="
+            cat "$f" 2>/dev/null || true
+          done
 
       - name: Upload analysis report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pjz110-settings-apk-analysis
+          name: pjz110-settings-apk-registration-analysis
           path: |
             report/
             settings-sha256.txt
