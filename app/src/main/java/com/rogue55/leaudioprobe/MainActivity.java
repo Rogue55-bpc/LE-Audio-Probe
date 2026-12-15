@@ -38,9 +38,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH_CONNECT = 1001;
@@ -49,10 +46,8 @@ public class MainActivity extends Activity {
     private BluetoothLeScanner bleScanner;
     private ScanCallback bleScanCallback;
     private boolean scanRunning = false;
-    private final Map<String, ScanResult> bleResults = new LinkedHashMap<>();
-    private final Set<String> bleSeenAddresses = new HashSet<>();
-    private final Set<String> bondedAddresses = new HashSet<>();
-    private int bleUniqueDeviceCount = 0;
+    private final Map<String, ScanResult> bleResults = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Set<String> i7Addresses = new HashSet<>();
     private static final long PROFILE_TIMEOUT_MS = 12000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
