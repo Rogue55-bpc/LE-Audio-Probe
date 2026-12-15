@@ -1,0 +1,80 @@
+name: Inspect Bluetooth package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-bluetooth-package.yml"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49527253660
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: Rogue55-bpc/LE-Audio-Probe
+          path: prior
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;35.0.0" "platform-tools"
+      - name: Inspect current Bluetooth APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
+          test -s "$APK"
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p reports
+          {
+            echo "=== ZIP/APK ==="
+            ls -lh "$APK"
+            unzip -l "$APK" | head -40
+            echo "=== BADGING ==="
+            "$BT/aapt" dump badging "$APK" | head -60
+            echo "=== MANIFEST ==="
+            "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | head -260
+            echo "=== SIGNATURE ==="
+            "$BT/apksigner" verify --verbose --print-certs "$APK"
+            echo "=== APK CERTIFICATE FILES ==="
+            unzip -l "$APK" | grep -E 'META-INF/.*\.(RSA|DSA|EC|SF)$' || true
+          } > reports/current-apk-metadata.txt 2>&1
+      - name: Inspect available PJZ110 Android 15 OTA releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://roms.danielspringer.at/api/ota.php?model=PJZ110' -o /tmp/catalog.json
+          python3 - <<'PY' > reports/pjz110-ota-catalog.txt
+          import json
+          d=json.load(open('/tmp/catalog.json'))
+          def walk(x):
+              if isinstance(x,dict):
+                  if 'version' in x and 'model' in x:
+                      v=str(x.get('version',''))
+                      if '15.0.0.' in v:
+                          print(json.dumps({k:x.get(k) for k in ('id','device','region','model','version','ota_version','security_patch','size','source_url')},ensure_ascii=False))
+                  for v in x.values(): walk(v)
+              elif isinstance(x,list):
+                  for v in x: walk(v)
+          walk(d)
+          PY
+      - name: Decompile Bluetooth and inspect modification-sensitive paths
+        run: |
+          set -euo pipefail
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d src prior/matches/system/system/app/Bluetooth/Bluetooth.apk >/dev/null 2>&1 || true
+          {
+            grep -Rni -C 5 -E 'OplusLeAudioWhiteList|INTEROP_LE_AUDIO_CONNECT_WHITELIST|interopDatabase(Add|Remove|Match)|whiltelist\.change|processInitProfilePriorities|isLeAudioAllowed|setConnectionPolicy|le_audio_connection_by_default|bypass_allow_list' src/sources/com/android/bluetooth src/sources/com/oplus/bluetooth 2>/dev/null || true
+          } > reports/bluetooth-leaudio-callpaths.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-bluetooth-package-analysis
+          path: reports/
+          retention-days: 14
