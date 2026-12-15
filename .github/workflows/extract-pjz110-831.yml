@@ -290,3 +290,44 @@ jobs:
           done
           echo "===== Related class locations ====="
           find src/sources -type f | grep -E 'OplusFeature(Cache|Manager)|OplusBTFactory|OplusBtNativeChannelUtils|IOplusBluetooth(NativeChannel|InteropUtil)' | head -n 100 || true
+
+  inspect-bluetooth-apk-api-surface:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Inspect Bluetooth APK interfaces and entry points
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
+          test -s "$APK"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d bt-src "$APK" >/dev/null 2>&1 || true
+          for f in \
+            bt-src/sources/com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannelUtils.java \
+            bt-src/sources/com/oplus/bluetooth/common/interfaces/IOplusBluetoothInteropUtil.java \
+            bt-src/sources/com/oplus/bluetooth/common/interfaces/IOplusBluetoothNativeChannel.java \
+            bt-src/sources/com/oplus/bluetooth/common/OplusFeatureCache.java \
+            bt-src/sources/com/oplus/bluetooth/common/OplusFeatureManager.java \
+            bt-src/sources/com/oplus/bluetooth/common/OplusBTFactory.java \
+            bt-src/sources/com/oplus/bluetooth/feature/iot/OplusBtIotCmd.java \
+            bt-src/sources/com/oplus/bluetooth/feature/atext/OplusBluetoothATCommandExtension.java; do
+            echo "===== $f ====="
+            if [ -f "$f" ]; then
+              sed -n '1,260p' "$f"
+            else
+              echo "NOT FOUND"
+            fi
+          done
+          echo "===== References to interop mutation / IoT command / AT entry ====="
+          grep -RniE 'interopDatabaseAdd|OplusBtIotCmd|IotCmd|ATCommand|AT_CMD|interopDatabaseMatchNative' bt-src/sources/com/oplus/bluetooth 2>/dev/null | head -n 500 || true
+          echo "===== Manifest entry points ====="
+          grep -nE 'activity|service|receiver|provider|permission|exported' bt-src/resources/AndroidManifest.xml 2>/dev/null | head -n 300 || true
