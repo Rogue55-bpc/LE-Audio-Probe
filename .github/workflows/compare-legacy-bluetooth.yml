@@ -1,0 +1,63 @@
+name: Compare legacy Bluetooth APK
+on:
+  push:
+    paths:
+      - ".github/workflows/compare-legacy-bluetooth.yml"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download PJZ110 15.0.0.821 full OTA
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --retry 4 --retry-delay 3 -o /tmp/pjz110-821.zip 'https://gauss-componentotacostmanual-cn.allawnfs.com/remove-6da9bd5ca249e76a40a94e6818e29bf6/component-ota/25/04/28/fdb1afbeba904038a82b7d0bdab127f9.zip'
+          unzip -Z1 /tmp/pjz110-821.zip | grep -E '(^|/)payload\.bin$' | head
+          unzip -p /tmp/pjz110-821.zip payload.bin > /tmp/payload.bin
+          ls -lh /tmp/pjz110-821.zip /tmp/payload.bin
+      - name: Extract system partition
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pd /tmp/out reports
+          curl -fsSL https://api.github.com/repos/ssut/payload-dumper-go/releases/latest -o /tmp/release.json
+          URL=$(python3 -c 'import json; d=json.load(open("/tmp/release.json")); print(next(a["browser_download_url"] for a in d["assets"] if "linux_amd64" in a["name"] and a["name"].endswith(".tar.gz")))')
+          curl -L "$URL" -o /tmp/pd.tar.gz
+          tar -xzf /tmp/pd.tar.gz -C /tmp/pd
+          BIN=$(find /tmp/pd -type f -name 'payload-dumper-go' | head -1)
+          chmod +x "$BIN"
+          "$BIN" -p system -o /tmp/out /tmp/payload.bin
+          find /tmp/out -maxdepth 2 -type f -printf '%p %s bytes\n'
+      - name: Extract and inspect Bluetooth APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMG=$(find /tmp/out -type f -iname 'system.img' | head -1)
+          test -n "$IMG"
+          mkdir -p /mnt/system
+          sudo mount -o loop,ro "$IMG" /mnt/system
+          APK=/mnt/system/app/Bluetooth/Bluetooth.apk
+          test -s "$APK"
+          cp "$APK" reports/Bluetooth-821.apk
+          sudo umount /mnt/system
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d /tmp/jadx-out reports/Bluetooth-821.apk >/dev/null 2>&1 || true
+          {
+            echo '=== APK SIGNATURE ==='
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs reports/Bluetooth-821.apk || true
+            echo '=== MANIFEST PACKAGE ==='
+            grep -n -E 'manifest |sharedUserId|versionCode|versionName|package=' /tmp/jadx-out/resources/AndroidManifest.xml | head -30
+            echo '=== LE AUDIO CODE ==='
+            grep -Rni -C 3 -E 'OplusLeAudioWhiteList|INTEROP_LE_AUDIO_CONNECT_WHITELIST|interopDatabaseMatch|processInitProfilePriorities|isLeAudioAllowed|bypass_allow_list' /tmp/jadx-out/sources/com/android/bluetooth/btservice /tmp/jadx-out/sources/com/oplus/bluetooth/leaudio 2>/dev/null || true
+          } > reports/legacy-analysis.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-821-bluetooth-apk-analysis
+          path: reports/
+          retention-days: 14
