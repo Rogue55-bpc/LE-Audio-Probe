@@ -97,6 +97,42 @@ jobs:
           PY
           python /tmp/jni_scan.py "$LIB" | tee native-jni-inspection.txt
 
+
+      - name: Disassemble JNI implementations and whitelist gates
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyelftools capstone
+          python - <<'PY'
+          from elftools.elf.elffile import ELFFile
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          from capstone.arm64 import *
+          path="prior/matches/system/system/lib64/libbluetooth_jni.so"
+          targets=[(0x432838,0x180),(0x432a0c,0x220),(0x432ce8,0x180),
+                   (0xdaf2f0,0x260),(0xd808a8,0x180),(0xd945bc,0x180),
+                   (0xd9c794,0x180),(0xdbacc8,0x140)]
+          with open(path,'rb') as f:
+            elf=ELFFile(f)
+            loads=[s for s in elf.iter_segments() if s['p_type']=='PT_LOAD']
+            md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
+            md.detail=True
+            for va,size in targets:
+              seg=next((x for x in loads if x['p_vaddr']<=va<x['p_vaddr']+x['p_filesz']),None)
+              print(f"\\n===== {va:#x} size={size:#x} =====")
+              if not seg:
+                print("not in file-backed PT_LOAD"); continue
+              off=seg['p_offset']+va-seg['p_vaddr']
+              f.seek(off); code=f.read(size)
+              for ins in md.disasm(code,va):
+                ops=[]
+                for op in ins.operands:
+                  if op.type==ARM64_OP_REG: ops.append(ins.reg_name(op.reg))
+                  elif op.type==ARM64_OP_IMM: ops.append(hex(op.imm))
+                  elif op.type==ARM64_OP_MEM:
+                    base=ins.reg_name(op.mem.base)
+                    ops.append(f"[{base}, #{op.mem.disp}]")
+                print(f"{ins.address:#x}: {ins.mnemonic} {ins.op_str}")
+          PY
+
       - name: Inspect APK native declarations and class ownership
         run: |
           set -euo pipefail
