@@ -75,6 +75,30 @@ jobs:
         run: |
           unzip -p output/Bluetooth-15.0.0.204.apk META-INF/CERT.RSA > output/cert.rsa || true
           keytool -printcert -file output/cert.rsa > output/signature.txt 2>&1 || true
+          echo "Signature metadata collection completed; extracted APK is retained even if v1 certificate metadata is absent."
+          unzip -Z1 output/Bluetooth-15.0.0.204.apk | grep -E '^META-INF/.*\\.(RSA|DSA|EC)      - name: Decompile relevant Bluetooth Java logic
+        run: |
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d output/jadx output/Bluetooth-15.0.0.204.apk >/tmp/jadx.log 2>&1 || true
+          grep -RniE 'processInitProfilePriorities|isLeAudioAllowed|isLeAudioDevice|OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY' output/jadx > output/leaudio-gates.txt || true
+          mkdir -p output/classes
+          for rel in com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java com/android/bluetooth/le_audio/LeAudioService.java com/android/bluetooth/btservice/PhonePolicy.java com/android/bluetooth/btservice/AdapterService.java com/android/bluetooth/btservice/RemoteDevices.java com/android/bluetooth/btservice/OplusLeAdapterService.java; do
+            if [ -f "output/jadx/sources/$rel" ]; then mkdir -p "output/classes/$(dirname "$rel")"; cp "output/jadx/sources/$rel" "output/classes/$rel"; fi
+          done
+          cp output/jadx/resources/AndroidManifest.xml output/AndroidManifest.xml 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-15.0.0.204-bluetooth-analysis
+          path: |
+            output/
+            partition-list.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+ > output/cert-files.txt || true
       - name: Decompile relevant Bluetooth Java logic
         run: |
           curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
