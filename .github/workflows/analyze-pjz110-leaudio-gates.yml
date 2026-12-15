@@ -1,0 +1,60 @@
+name: Analyze PJZ110 LE Audio Java gates
+
+on:
+  push:
+    paths:
+      - ".github/workflows/analyze-pjz110-leaudio-gates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download extracted PJZ110 OTA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49527253660
+          github-token: ${{ github.token }}
+          path: prior
+
+      - name: Decompile Bluetooth APK and inspect exact LE Audio gate
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
+          test -s "$APK"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d src "$APK" >/dev/null 2>&1 || true
+          mkdir -p reports
+          echo "===== LE Audio classes =====" | tee reports/leaudio-gates.txt
+          find src/sources -type f | grep -Ei 'LeAudio(RemoteDevice|AdapterService)|OplusLeAdapterService|PhonePolicy|AdapterService' | sort | tee -a reports/leaudio-gates.txt
+          for f in \
+            src/sources/com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java \
+            src/sources/com/oplus/bluetooth/leaudio/OplusLeAdapterService.java \
+            src/sources/com/android/bluetooth/btservice/PhonePolicy.java \
+            src/sources/com/android/bluetooth/btservice/AdapterService.java; do
+            if [ -f "$f" ]; then
+              echo "===== $f =====" | tee -a reports/leaudio-gates.txt
+              grep -n -C 10 -E 'OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|isLeAudioDevice|isLeAudioAllowed|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY|processInitProfilePriorities|findBrDevice|le_audio_connection_by_default|bypass_allow_list' "$f" | tee -a reports/leaudio-gates.txt || true
+            fi
+          done
+          echo "===== Whitelist/update action references =====" | tee reports/headset-whitelist-action.txt
+          grep -Rni -C 8 -E 'whiltelist\.change|Oplus_ACTION_HEADSET_WHITELIST|OplusLeAudioWhiteList' src/sources/com/oplus/bluetooth 2>/dev/null | tee -a reports/headset-whitelist-action.txt || true
+          echo "===== Manifest custom headset permissions =====" | tee reports/manifest-headset-permissions.txt
+          grep -n -C 5 -E 'heytap\.headsets\.intent\.action\.(whiltelist|headset\.status)|OplusLeAudioWhiteList|ALLOWLIST_BLUETOOTH_DEVICE' src/resources/AndroidManifest.xml | tee -a reports/manifest-headset-permissions.txt || true
+
+      - name: Upload Java gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-leaudio-java-gates
+          path: reports/
+          retention-days: 7
+          compression-level: 1
