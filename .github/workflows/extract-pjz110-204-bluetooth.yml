@@ -60,6 +60,9 @@ jobs:
           python /tmp/run_dumper.py "$OTA_URL" -p system -o images -j 1
           mkdir -p extracted output
           fsck.erofs --extract=extracted images/system.img
+          python /tmp/run_dumper.py "$OTA_URL" -p system_ext -o images -j 1
+          mkdir -p extracted_system_ext
+          fsck.erofs --extract=extracted_system_ext images/system_ext.img
           APK="extracted/system/app/Bluetooth/Bluetooth.apk"
           test -s "$APK"
           cp "$APK" output/Bluetooth-15.0.0.204.apk
