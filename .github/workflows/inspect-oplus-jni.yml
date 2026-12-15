@@ -107,9 +107,10 @@ jobs:
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
           from capstone.arm64 import *
           path="prior/matches/system/system/lib64/libbluetooth_jni.so"
-          targets=[(0x432838,0x180),(0x432a0c,0x220),(0x432ce8,0x180),
-                   (0xdaf2f0,0x260),(0xd808a8,0x180),(0xd945bc,0x180),
-                   (0xd9c794,0x180),(0xdbacc8,0x140)]
+          targets=[(0x432838,0x260),(0x432a0c,0x400),(0x432ce8,0x220),
+                   (0xdaf2f0,0x260),(0xd808a8,0x220),(0xd945bc,0x220),
+                   (0xd9b9d0,0x180),(0xd9bbc8,0x180),(0xd9c634,0x140),
+                   (0xd9c794,0x1c0),(0xdbacc8,0x140)]
           with open(path,'rb') as f:
             elf=ELFFile(f)
             loads=[s for s in elf.iter_segments() if s['p_type']=='PT_LOAD']
