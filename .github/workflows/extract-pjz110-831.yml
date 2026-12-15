@@ -87,18 +87,18 @@ jobs:
           PY
           python /tmp/run_dumper.py "$OTA_URL" -l --json | tee partition-list.json
 
-      - name: Extract only system and system_ext
+      - name: Extract only system_ext
         env:
           OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
         run: |
-          python /tmp/run_dumper.py "$OTA_URL" -p system system_ext -o images -j 1
+          python /tmp/run_dumper.py "$OTA_URL" -p system_ext -o images -j 1
           ls -lh images
 
       - name: Extract filesystem contents and locate OPLUS Bluetooth logic
         run: |
           set -euo pipefail
           mkdir -p extracted matches reports
-          for part in system system_ext; do
+          for part in system_ext; do
             img="images/${part}.img"
             [ -f "$img" ] || { echo "Missing $img"; exit 1; }
             desc="$(file -b "$img")"
