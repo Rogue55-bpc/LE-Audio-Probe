@@ -250,3 +250,43 @@ jobs:
           done
           echo "===== Native method declarations / binder / exported surfaces ====="
           grep -RniE 'interopDatabaseAddByUplayerNative|interopDatabaseMatchNative|native .*interopDatabase|Binder|onBind|Service\(|ContentProvider|BroadcastReceiver|exported|INTEROP' src/sources/com/oplus/bluetooth/feature/nativechannel src/sources/com/oplus/bluetooth/injector src/sources/com/oplus/bluetooth/common/interfaces 2>/dev/null | head -n 500 || true
+
+  inspect-feature-loading-and-native-boundary:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Inspect factory, feature cache, and JNI boundary
+        run: |
+          set -euo pipefail
+          JAR="prior/matches/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d src "$JAR" >/dev/null 2>&1 || true
+          for spec in \
+            "com/oplus/bluetooth/injector/OplusBTFactoryImpl.java:190,235" \
+            "com/oplus/bluetooth/injector/OplusBTFactoryImpl.java:860,885" \
+            "com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannel.java:115,165" \
+            "com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannel.java:300,370" \
+            "com/oplus/bluetooth/common/OplusFeatureCache.java:1,240" \
+            "com/oplus/bluetooth/common/OplusFeatureManager.java:1,240" \
+            "com/oplus/bluetooth/common/OplusBTFactory.java:1,200" \
+            "com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannelUtils.java:1,260"; do
+            file="${spec%%:*}"
+            range="${spec#*:}"
+            echo "===== $file [$range] ====="
+            if [ -f "src/sources/$file" ]; then
+              sed -n "${range}p" "src/sources/$file"
+            else
+              echo "NOT IN EXTENSION JAR"
+            fi
+          done
+          echo "===== Related class locations ====="
+          find src/sources -type f | grep -E 'OplusFeature(Cache|Manager)|OplusBTFactory|OplusBtNativeChannelUtils|IOplusBluetooth(NativeChannel|InteropUtil)' | head -n 100 || true
