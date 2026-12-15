@@ -20,9 +20,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fL -H "Authorization: Bearer $GH_TOKEN" \\
-            -H "Accept: application/vnd.github+json" \\
-            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" \\
+          curl -fL -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" \
             -o firmware-files.zip
           unzip -q firmware-files.zip -d firmware
           APK="$(find firmware -type f -path '*/Settings/Settings.apk' -o -name Settings.apk | head -n1)"
