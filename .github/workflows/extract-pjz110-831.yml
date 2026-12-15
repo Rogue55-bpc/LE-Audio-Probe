@@ -122,7 +122,7 @@ jobs:
           : > reports/scan-errors.txt
           : > reports/matched-files.txt
           while IFS= read -r -d '' f; do
-            if grep -aIlE "$NEEDLES" "$f" 2>>reports/scan-errors.txt; then
+            if grep -alE "$NEEDLES" "$f" 2>>reports/scan-errors.txt; then
               rel="${f#extracted/}"
               mkdir -p "matches/$(dirname "$rel")"
               cp "$f" "matches/$rel"
