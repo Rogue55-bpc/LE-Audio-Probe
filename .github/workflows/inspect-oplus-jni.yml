@@ -151,6 +151,63 @@ jobs:
           echo "=== Classes with OplusBtNativeChannelUtils name across APK ==="
           find bt-src/sources -iname '*OplusBtNativeChannelUtils*' -o -iname '*NativeChannel*' | head -n 100 || true
 
+
+      - name: Trace Native interop singleton and vtable references
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyelftools capstone
+          python - <<'PY' | tee native-singleton-xrefs.txt
+          from elftools.elf.elffile import ELFFile
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM, ARM64_OP_MEM
+          path="prior/matches/system/system/lib64/libbluetooth_jni.so"
+          with open(path,"rb") as f:
+            elf=ELFFile(f)
+            md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=True
+            for sec in elf.iter_sections():
+              if not sec['sh_flags'] & 0x4 or not sec['sh_size']: continue
+              ins=list(md.disasm(sec.data(),sec['sh_addr']))
+              for i,x in enumerate(ins):
+                if x.mnemonic!='adrp' or len(x.operands)<2 or x.operands[1].type!=ARM64_OP_IMM: continue
+                page=x.operands[1].imm
+                reg=x.operands[0].reg
+                if page!=0xe41000: continue
+                hits=[]
+                for y in ins[i+1:i+5]:
+                  if y.mnemonic not in ('ldr','str','ldur','stur') or len(y.operands)<2: continue
+                  m=y.operands[1]
+                  if m.type==ARM64_OP_MEM and m.mem.base==reg and m.mem.disp in (0x568,0x588,0x590):
+                    hits.append((y.address,y.mnemonic,m.mem.disp))
+                if hits:
+                  print(f"\n=== {sec.name} reference near {x.address:#x} ===")
+                  for q in ins[max(0,i-18):min(len(ins),i+22)]:
+                    print(f"{q.address:#x}: {q.mnemonic} {q.op_str}")
+            print("\n=== ELF sections containing e41590/e41588/e41568 ===")
+            for sec in elf.iter_sections():
+              lo=sec['sh_addr']; hi=lo+sec['sh_size']
+              for addr in (0xe41590,0xe41588,0xe41568):
+                if lo<=addr<hi:
+                  print(sec.name,hex(addr), "offset",hex(addr-lo),"type",sec['sh_type'],"size",hex(sec['sh_size']))
+                  if sec['sh_type']!='SHT_NOBITS':
+                    raw=sec.data(); off=addr-lo
+                    print("bytes",raw[off:off+64].hex())
+            print("\n=== Dynamic relocations near interop globals ===")
+            for sec in elf.iter_sections():
+              if not hasattr(sec,'iter_relocations'): continue
+              for rel in sec.iter_relocations():
+                off=rel['r_offset']
+                if 0xe41500<=off<=0xe41600:
+                  print(sec.name,hex(off),rel.entry)
+          PY
+      - name: Upload singleton reference report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oplus-native-singleton-xrefs
+          path: native-singleton-xrefs.txt
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload focused report
         if: always()
         uses: actions/upload-artifact@v4
