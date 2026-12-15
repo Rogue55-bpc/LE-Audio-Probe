@@ -215,3 +215,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           compression-level: 1
+
+  inspect-interop-implementation:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Decompile and print exact implementation
+        run: |
+          set -euo pipefail
+          JAR="prior/matches/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          test -s "$JAR"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d src "$JAR" >/dev/null 2>&1 || true
+          for f in \
+            src/sources/com/oplus/bluetooth/feature/interop/OplusBtInteropUtil.java \
+            src/sources/com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannel.java \
+            src/sources/com/oplus/bluetooth/injector/OplusBTFactoryImpl.java \
+            src/sources/com/oplus/bluetooth/common/interfaces/IOplusBluetoothInteropUtil.java; do
+            if [ -f "$f" ]; then
+              echo "===== $f ====="
+              sed -n '1,260p' "$f"
+            else
+              echo "MISSING $f"
+            fi
+          done
+          echo "===== Native method declarations / binder / exported surfaces ====="
+          grep -RniE 'interopDatabaseAddByUplayerNative|interopDatabaseMatchNative|native .*interopDatabase|Binder|onBind|Service\(|ContentProvider|BroadcastReceiver|exported|INTEROP' src/sources/com/oplus/bluetooth/feature/nativechannel src/sources/com/oplus/bluetooth/injector src/sources/com/oplus/bluetooth/common/interfaces 2>/dev/null | head -n 500 || true
