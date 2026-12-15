@@ -92,6 +92,10 @@ jobs:
             fi
           done
           cp src/resources/AndroidManifest.xml reports/classes/AndroidManifest.xml 2>/dev/null || true
+          grep -Rni -C 10 -E 'addOplusLeaBroadcastFilter|handleOplusDevicePropertyChangedUuids|IOplusLeAudioRemoteDevice|CHANGE_LEA_MODE|CHANGE_LEA_CONN_STATE' src/sources > reports/oplus-leaudio-receiver-callers.txt 2>/dev/null || true
+          for rel in com/android/bluetooth/btservice/RemoteDevices.java com/oplus/bluetooth/leaudio/OplusLeAdapterService.java; do
+            if [ -f "src/sources/$rel" ]; then mkdir -p "reports/classes/$(dirname "$rel")"; cp "src/sources/$rel" "reports/classes/$rel"; fi
+          done
           JAR="$(find prior -type f -name oplus_bluetooth_common_ext.jar | head -1)"
           if [ -n "$JAR" ]; then
             /tmp/jadx/bin/jadx --show-bad-code -d ext-src "$JAR" >/dev/null 2>&1 || true
