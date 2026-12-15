@@ -185,9 +185,10 @@ public class MainActivity extends Activity {
     private void startBleEvidenceScan() {
         if (adapter == null || !adapter.isEnabled()) { append("请先开启蓝牙。"); return; }
         if (Build.VERSION.SDK_INT < 31) { append("BLE 扫描需要 Android 12+。"); return; }
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_BLE_SCAN);
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_BLE_SCAN);
             return;
         }
         if (scanRunning) { append("扫描已经在进行。"); return; }
@@ -537,8 +538,10 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_BLE_SCAN) {
-            if (grantResults.length >= 2 && grantResults[0] == PackageManager.PERMISSION_GRANTED && grantResults[1] == PackageManager.PERMISSION_GRANTED) startBleEvidenceScan();
-            else append("未授予 BLE 扫描/定位权限，无法读取广播。");
+            if (grantResults.length >= 3 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    && grantResults[1] == PackageManager.PERMISSION_GRANTED
+                    && grantResults[2] == PackageManager.PERMISSION_GRANTED) startBleEvidenceScan();
+            else append("未授予附近设备/扫描/定位权限，无法筛选已配对耳机。");
         } else if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) startProbe();
             else append("未授予附近设备权限，无法读取蓝牙状态。");
