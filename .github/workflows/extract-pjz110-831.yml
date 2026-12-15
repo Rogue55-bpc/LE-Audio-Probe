@@ -146,6 +146,27 @@ jobs:
           fi
           test -n "$(find matches -type f -print -quit)"
 
+      - name: Decompile OPLUS Bluetooth extension and extract call-chain evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          JAR="extracted/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          if [ ! -f "$JAR" ]; then
+            echo "Extension JAR not present; skipping decompilation."
+            exit 0
+          fi
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d reports/jadx "$JAR" || true
+          find reports/jadx -type f | sort > reports/jadx-files.txt
+          grep -RniE 'OplusBTFactoryImpl|IOplusBluetoothInteropUtil|interopDatabase(Add|AddByName|Match|Remove)|OplusLeAudioWhiteList|interopDatabaseMatchNative' reports/jadx > reports/interop-callchain.txt || true
+          unzip -l "$JAR" > reports/extension-jar-contents.txt
+          echo "JAR size: $(stat -c %s "$JAR")" > reports/extension-summary.txt
+          echo "Decompiled source matches:"
+          head -n 300 reports/interop-callchain.txt || true
+
       - name: Upload focused analysis bundle
         if: always()
         uses: actions/upload-artifact@v4
