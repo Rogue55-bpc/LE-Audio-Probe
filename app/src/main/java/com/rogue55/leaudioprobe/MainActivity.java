@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
     private Button probeButton;
     private BluetoothAdapter adapter;
     private boolean waitingForProfile = false;
-    private Runnable timeoutRunnable;
+    private long requestGeneration = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -152,24 +152,36 @@ public class MainActivity extends Activity {
         append("========== LE Audio Profile ==========");
         append("正在调用 BluetoothAdapter.getProfileProxy(..., LE_AUDIO)……");
 
-        timeoutRunnable = () -> {
-            if (waitingForProfile) {
+        final long requestId = ++requestGeneration;
+        final Runnable timeout = () -> {
+            if (requestId == requestGeneration && waitingForProfile) {
                 waitingForProfile = false;
                 probeButton.setEnabled(true);
                 append("等待 Profile 回调超过 10 秒，已超时。");
                 append("说明：请求已被接受但未收到回调；可能是系统蓝牙服务响应异常或厂商实现问题。");
+                append("若稍后收到迟到回调，将安全关闭 Proxy 并忽略该结果。");
             }
         };
-        handler.postDelayed(timeoutRunnable, PROFILE_TIMEOUT_MS);
+        handler.postDelayed(timeout, PROFILE_TIMEOUT_MS);
 
         boolean accepted;
         try {
             accepted = adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
                 @Override
                 public void onServiceConnected(int profile, BluetoothProfile proxy) {
-                    cancelTimeout();
+                    handler.removeCallbacks(timeout);
+                    if (requestId != requestGeneration || !waitingForProfile
+                            || isFinishing() || isDestroyed()) {
+                        append("收到过期查询的迟到回调，忽略结果并关闭 Proxy。");
+                        if (proxy != null) adapter.closeProfileProxy(profile, proxy);
+                        return;
+                    }
                     waitingForProfile = false;
                     probeButton.setEnabled(true);
+                    if (proxy == null) {
+                        append("系统回调了 Profile，但 Proxy 为空。");
+                        return;
+                    }
                     append("回调已触发，profile=" + profile);
                     append("Proxy 类型: " + proxy.getClass().getName());
 
@@ -223,28 +235,25 @@ public class MainActivity extends Activity {
                 }
             }, BluetoothProfile.LE_AUDIO);
         } catch (Throwable t) {
-            cancelTimeout();
-            waitingForProfile = false;
-            probeButton.setEnabled(true);
+            handler.removeCallbacks(timeout);
+            if (requestId == requestGeneration) {
+                waitingForProfile = false;
+                probeButton.setEnabled(true);
+            }
             append("调用异常: " + describe(t));
             return;
         }
 
         append("getProfileProxy 返回: " + accepted);
         if (!accepted) {
-            cancelTimeout();
-            waitingForProfile = false;
-            probeButton.setEnabled(true);
+            handler.removeCallbacks(timeout);
+            if (requestId == requestGeneration) {
+                waitingForProfile = false;
+                probeButton.setEnabled(true);
+            }
             append("系统拒绝创建 LE Audio Profile Proxy（返回 false）。");
         } else {
             append("请求已提交，等待系统回调（最长 10 秒）。");
-        }
-    }
-
-    private void cancelTimeout() {
-        if (timeoutRunnable != null) {
-            handler.removeCallbacks(timeoutRunnable);
-            timeoutRunnable = null;
         }
     }
 
@@ -293,7 +302,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        cancelTimeout();
+        requestGeneration++;
+        waitingForProfile = false;
         super.onDestroy();
     }
 }
