@@ -1,0 +1,36 @@
+name: Inspect Settings LE Audio preference resources
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-settings-leaudio-resources.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49527253660
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: Rogue55-bpc/LE-Audio-Probe
+          path: prior
+      - name: Decode Settings resources
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system_ext/priv-app/Settings/Settings.apk"
+          curl -L --retry 3 -o /tmp/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
+          java -jar /tmp/apktool.jar d -f -s -o decoded "$APK" >/tmp/apktool.log 2>&1
+          mkdir -p reports
+          grep -Rni -C 6 -E 'bluetooth_bypass_leaudio_allowlist|BluetoothLeAudioAllowListPreferenceController|leaudio_allowlist' decoded/res > reports/preference-resource-refs.txt || true
+          find decoded/res/xml -type f -maxdepth 1 -print > reports/xml-files.txt
+          cp decoded/res/xml/*development* reports/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-settings-leaudio-preference-resources
+          path: reports/
+          retention-days: 14
