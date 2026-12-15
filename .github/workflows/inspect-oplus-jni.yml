@@ -87,7 +87,7 @@ jobs:
                   p=k+1
               print('total refs (capped):',count)
             print('=== C STRINGS AT CONFIG CANDIDATE VAS ===')
-            for va in [0xe7534,0xa0a70]:
+            for va in [0xe7534,0xa0a70,0x485e2,0x1f81c,0x2d900,0x2d914]:
               seg=next((x for x in loads if x['p_vaddr']<=va<x['p_vaddr']+x['p_filesz']),None)
               if not seg:
                 print(hex(va),'not in file-backed PT_LOAD'); continue
@@ -154,6 +154,18 @@ jobs:
           find bt-src/sources -iname '*OplusBtNativeChannelUtils*' -o -iname '*NativeChannel*' | head -n 100 || true
 
 
+      - name: Trace OPLUS interop Java bridge across extension JARs
+        run: |
+          set -euo pipefail
+          echo "=== Decompile OPLUS framework extension JARs ==="
+          for JAR in prior/matches/system_ext/framework/oplus_bluetooth*.jar; do
+            [ -s "$JAR" ] || continue
+            OUT="ext-src/$(basename "$JAR" .jar)"
+            mkdir -p "$OUT"
+            /tmp/jadx/bin/jadx --show-bad-code -d "$OUT" "$JAR" >/dev/null 2>&1 || true
+          done
+          echo "=== All interop interface implementations and call sites (APK + extension JARs) ==="
+          grep -Rni -C 5 -E 'IOplusBluetoothNativeChannel|interopDatabaseMatchByType|interopDatabaseMatch\\(|interopDatabaseMatchNative|OplusLeAudioWhiteList' bt-src/sources ext-src 2>/dev/null | head -n 900 || true
       - name: Decode JNI registration signatures
         run: |
           set -euo pipefail
