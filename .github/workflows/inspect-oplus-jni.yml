@@ -154,6 +154,26 @@ jobs:
           find bt-src/sources -iname '*OplusBtNativeChannelUtils*' -o -iname '*NativeChannel*' | head -n 100 || true
 
 
+      - name: Inspect extracted OPLUS JAR inventory and interop bridge
+        run: |
+          set -euo pipefail
+          echo "=== All candidate framework JARs ==="
+          find prior/matches -type f -iname '*bluetooth*.jar' -printf '%p %s bytes\\n' | head -n 100
+          echo "=== OPLUS extension JAR listing ==="
+          JAR=$(find prior/matches -type f -iname 'oplus_bluetooth_common_ext.jar' | head -n 1)
+          if [ -n "$JAR" ]; then
+            ls -l "$JAR"
+            file "$JAR"
+            unzip -l "$JAR" | head -n 100
+            mkdir -p /tmp/jarcheck
+            unzip -oq "$JAR" -d /tmp/jarcheck
+            find /tmp/jarcheck -type f | head -n 120
+            echo "=== strings from jar classes ==="
+            grep -RaliE 'interopDatabaseMatch|IOplusBluetoothNativeChannel|OplusLeAudioWhiteList' /tmp/jarcheck | head -n 100 || true
+            /tmp/jadx/bin/jadx --show-bad-code -d /tmp/jadx-ext "$JAR" 2>&1 | tail -n 80 || true
+            echo "=== Decompiled interop hits ==="
+            grep -Rni -C 6 -E 'interopDatabaseMatch|IOplusBluetoothNativeChannel|OplusLeAudioWhiteList' /tmp/jadx-ext 2>/dev/null | head -n 500 || true
+          fi
       - name: Trace OPLUS interop Java bridge across extension JARs
         run: |
           set -euo pipefail
