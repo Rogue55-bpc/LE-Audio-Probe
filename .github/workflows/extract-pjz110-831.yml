@@ -450,3 +450,19 @@ jobs:
                       print(' ',hex(z.address),z.mnemonic,z.op_str)
           PY
           python /tmp/xrefs.py "$LIB" | tee /tmp/native-xrefs.txt
+
+          cat > /tmp/dumpfunc.py <<'PY'
+          from elftools.elf.elffile import ELFFile
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          import sys
+          with open(sys.argv[1],'rb') as fp:
+              e=ELFFile(fp); t=e.get_section_by_name('.text'); data=t.data(); base=t['sh_addr']
+              md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
+              for start,end in [(0xdaf2f0,0xdaf310),(0xdf8040,0xdf8180),(0xdf7920,0xdf7a80),(0xdf7a50,0xdf7bd0),(0x55dd00,0x55de30)]:
+                  print('\\n===== FUNCTION WINDOW',hex(start),hex(end),'=====')
+                  off=start-base
+                  if off<0 or off>=len(data): print('outside .text'); continue
+                  for x in md.disasm(data[off:end-base],start):
+                      print(hex(x.address),x.mnemonic,x.op_str)
+          PY
+          python /tmp/dumpfunc.py "$LIB" | tee /tmp/native-functions.txt
