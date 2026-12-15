@@ -1,0 +1,92 @@
+name: Extract PJZ110 15.0.0.204 Bluetooth APK
+on:
+  push:
+    paths:
+      - ".github/workflows/extract-pjz110-204-bluetooth.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config liblz4-dev liblzma-dev libzstd-dev uuid-dev zlib1g-dev libfuse-dev e2fsprogs git unzip
+          git clone --depth=1 https://github.com/erofs/erofs-utils.git /tmp/erofs-utils
+          cd /tmp/erofs-utils
+          ./autogen.sh && ./configure && make -j2
+          sudo make install && sudo ldconfig
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install payload dumper
+        run: python -m pip install --upgrade android-payload-dumper
+      - name: Extract system partition from official 204 OTA
+        env:
+          OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-a57a620f5ee7383a1bbd56775b6d3a40/component-ota/24/10/28/520d183612ae4c579ed10e100e7a0ac8.zip
+        run: |
+          cat > /tmp/run_dumper.py <<'PY'
+          import httpx, sys, time
+          original = httpx.Client
+          def patched_client(*args, **kwargs):
+              headers = dict(kwargs.pop("headers", {}) or {})
+              headers.update({"User-Agent":"Dalvik/2.1.0 (Linux; Android 16)","userId":"oplus-ota|16002018","Accept":"*/*","Accept-Encoding":"identity"})
+              kwargs["headers"] = headers
+              kwargs["http1"] = True
+              kwargs["http2"] = False
+              kwargs["timeout"] = 180.0
+              return original(*args, **kwargs)
+          httpx.Client = patched_client
+          from payload_dumper.source import HttpSource
+          original_read_at = HttpSource.read_at
+          def read_at_with_retry(self, offset, length):
+              for attempt in range(5):
+                  try: return original_read_at(self, offset, length)
+                  except (httpx.TimeoutException, httpx.TransportError):
+                      if attempt == 4: raise
+                      time.sleep(2 ** (attempt + 1))
+          HttpSource.read_at = read_at_with_retry
+          from payload_dumper.cli import main
+          raise SystemExit(main(sys.argv[1:]))
+          PY
+          python /tmp/run_dumper.py "$OTA_URL" -l --json | tee partition-list.json
+          python /tmp/run_dumper.py "$OTA_URL" -p system -o images -j 1
+          mkdir -p extracted
+          fsck.erofs --extract=extracted images/system.img
+          APK="extracted/system/app/Bluetooth/Bluetooth.apk"
+          test -s "$APK"
+          mkdir -p output
+          cp "$APK" output/Bluetooth-15.0.0.204.apk
+          sha256sum "$APK" | tee output/sha256.txt
+          unzip -p "$APK" META-INF/com/android/build/gradle/app-metadata.properties > output/apk-metadata.txt 2>/dev/null || true
+      - name: Inspect package signature and manifest
+        run: |
+          curl -L --retry 3 -o /tmp/build-tools.zip https://dl.google.com/android/repository/build-tools_r35-linux.zip
+          mkdir -p /tmp/build-tools
+          unzip -q /tmp/build-tools.zip -d /tmp/build-tools
+          BT="$(find /tmp/build-tools -type f -name apksigner | head -n1)"
+          AAPT="$(find /tmp/build-tools -type f -name aapt | head -n1)"
+          "$BT" verify --print-certs output/Bluetooth-15.0.0.204.apk | tee output/signature.txt
+          "$AAPT" dump badging output/Bluetooth-15.0.0.204.apk | head -n 40 > output/badging.txt || true
+      - name: Decompile relevant Bluetooth Java logic
+        run: |
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d output/jadx output/Bluetooth-15.0.0.204.apk >/tmp/jadx.log 2>&1 || true
+          grep -RniE 'processInitProfilePriorities|isLeAudioAllowed|isLeAudioDevice|OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY' output/jadx > output/leaudio-gates.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-15.0.0.204-bluetooth-analysis
+          path: |
+            output/
+            partition-list.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
