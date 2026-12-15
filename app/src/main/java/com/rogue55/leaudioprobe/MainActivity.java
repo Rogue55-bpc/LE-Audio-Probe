@@ -228,15 +228,19 @@ public class MainActivity extends Activity {
 
     private void cacheScanResult(ScanResult result) {
         String address = safeAddress(result.getDevice());
+        int sid = Build.VERSION.SDK_INT >= 26 ? result.getAdvertisingSid() : 255;
+        // A single Bluetooth address may expose multiple advertising sets.
+        // Keep each SID independently so a LE Audio announcement is not overwritten.
+        String key = address + "#" + sid;
         synchronized (bleResults) {
-            ScanResult previous = bleResults.get(address);
+            ScanResult previous = bleResults.get(key);
             if (previous == null && bleResults.size() >= 256) return;
             int newLength = result.getScanRecord() == null ? 0 : result.getScanRecord().getBytes().length;
             int oldLength = previous == null || previous.getScanRecord() == null
                     ? 0 : previous.getScanRecord().getBytes().length;
             if (previous == null || newLength > oldLength
                     || (newLength == oldLength && result.getRssi() > previous.getRssi())) {
-                bleResults.put(address, result);
+                bleResults.put(key, result);
             }
         }
     }
@@ -257,9 +261,9 @@ public class MainActivity extends Activity {
 
         append("");
         append("========== i7 BLE 扫描结果 ==========");
-        append("扫描到 " + all.size() + " 个不同设备。");
+        append("收集到 " + all.size() +  " 组不同的 MAC / Advertising SID 记录。");
         if (!matches.isEmpty()) {
-            append("匹配到 " + matches.size() + " 个疑似 i7 设备：");
+            append("匹配到 " + matches.size() + " 组疑似 i7 广播：");
             for (ScanResult result : matches) appendDetailedScanResult(result);
         } else {
             all.sort((a, b) -> Integer.compare(b.getRssi(), a.getRssi()));
