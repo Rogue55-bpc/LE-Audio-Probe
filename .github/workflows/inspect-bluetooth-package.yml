@@ -76,6 +76,22 @@ jobs:
           {
             grep -Rni -C 5 -E 'OplusLeAudioWhiteList|INTEROP_LE_AUDIO_CONNECT_WHITELIST|interopDatabase(Add|Remove|Match)|whiltelist\.change|processInitProfilePriorities|isLeAudioAllowed|setConnectionPolicy|le_audio_connection_by_default|bypass_allow_list|ALLOWLIST_BLUETOOTH_DEVICE|sharedUserId|sharedUserMaxSdkVersion' src 2>/dev/null || true
           } > reports/bluetooth-leaudio-callpaths.txt
+          mkdir -p reports/classes
+          for rel in \
+            com/android/bluetooth/le_audio/LeAudioService.java \
+            com/android/bluetooth/le_audio/LeAudioStateMachine.java \
+            com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java \
+            com/oplus/bluetooth/leaudio/OplusLeAdapterService.java \
+            com/oplus/bluetooth/leaudio/OplusLeAudioServiceExt.java \
+            com/android/bluetooth/btservice/PhonePolicy.java \
+            com/android/bluetooth/btservice/AdapterService.java \
+            com/android/bluetooth/btservice/AdapterNativeInterface.java; do
+            if [ -f "src/sources/$rel" ]; then
+              mkdir -p "reports/classes/$(dirname "$rel")"
+              cp "src/sources/$rel" "reports/classes/$rel"
+            fi
+          done
+          cp src/resources/AndroidManifest.xml reports/classes/AndroidManifest.xml 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: pjz110-bluetooth-package-analysis
