@@ -92,6 +92,17 @@ jobs:
             fi
           done
           cp src/resources/AndroidManifest.xml reports/classes/AndroidManifest.xml 2>/dev/null || true
+          JAR="$(find prior -type f -name oplus_bluetooth_common_ext.jar | head -1)"
+          if [ -n "$JAR" ]; then
+            /tmp/jadx/bin/jadx --show-bad-code -d ext-src "$JAR" >/dev/null 2>&1 || true
+            grep -Rni -C 8 -E 'addOplusLeaBroadcastFilter|OplusLeAudioRemoteDevice|CHANGE_LEA_MODE|CHANGE_LEA_CONN_STATE|interopDatabaseAddByName|OplusLeAudioWhiteList' ext-src 2>/dev/null > reports/extension-callers.txt || true
+            mkdir -p reports/extension-classes
+            find ext-src/sources -type f \( -iname '*LeAudio*' -o -iname '*BluetoothFeatureWrapper*' \) -print0 | while IFS= read -r -d '' f; do
+              rel="${f#ext-src/sources/}"
+              mkdir -p "reports/extension-classes/$(dirname "$rel")"
+              cp "$f" "reports/extension-classes/$rel"
+            done
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: pjz110-bluetooth-package-analysis
