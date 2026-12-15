@@ -63,6 +63,13 @@ jobs:
           mkdir -p output
           cp "$APK" output/Bluetooth-15.0.0.204.apk
           sha256sum "$APK" | tee output/sha256.txt
+          for lib in system/lib64/libbluetooth_jni.so system/lib/libbluetooth_jni.so system/lib64/libbluetooth.so system/lib/libbluetooth.so; do
+            if [ -f "extracted/$lib" ]; then
+              cp "extracted/$lib" "output/$(basename "$lib")"
+              strings -a "extracted/$lib" | grep -iE 'OplusLeAudioWhiteList|interop_match_vendor_and_3bytes_product_id|bta_dm_sdp_result|LE Audio device is|oplus_handle_filter_uuid|oplus_btif_is_lea_device|broadcastVendorId|broadcastProductId' > "output/$(basename "$lib").strings.txt" || true
+            fi
+          done
+          sha256sum output/*.so > output/native-sha256.txt 2>/dev/null || true
           unzip -p "$APK" META-INF/com/android/build/gradle/app-metadata.properties > output/apk-metadata.txt 2>/dev/null || true
       - name: Inspect package signature and manifest
         run: |
