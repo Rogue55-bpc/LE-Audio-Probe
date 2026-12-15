@@ -49,7 +49,15 @@ jobs:
             echo "===== NATIVE CHANNEL SYMBOL REFERENCES ====="
             rg -n -i -C 5 'OplusBtNativeChannelUtils|IOplusBluetoothNativeChannel|interopDatabaseMatch|interopDatabaseMatchNative|OplusLeAudioRemoteDevice|OplusLeAdapterService|setDumoGroupInfo|onDumoGroupInfo' decoded/smali* || true
             echo "===== NATIVE CHANNEL IMPLEMENTATIONS ====="
-            rg -n -i -C 4 'implements .*IOplusBluetoothNativeChannel|interopDatabaseMatchNative|native .*interop|native .*Oplus' decoded/smali* || true
+            rg -n -i -C 5 'implements .*IOplusBluetoothInteropUtil|interopDatabaseMatch\\(|interopGetPlatformString\\(|IOplusBluetoothInteropUtil' decoded/smali* || true
+            echo "===== INTEROP / FACTORY IMPLEMENTATION FILES ====="
+            find decoded/smali* -type f | grep -Ei 'InteropUtil|OplusBTFactory|IOplusBluetoothInteropUtil|IOplusLeAudioRemoteDevice' | sort || true
+            echo "===== INTEROP INTERFACE AND FACTORY DEFINITIONS ====="
+            for f in decoded/smali/com/oplus/bluetooth/common/interfaces/IOplusBluetoothInteropUtil.smali decoded/smali/com/oplus/bluetooth/common/OplusBTFactory.smali; do
+              if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,260p' "$f"; fi
+            done
+            echo "===== INTEROP FEATURE REGISTRATION REFERENCES ====="
+            rg -n -i -C 4 'IOplusBluetoothInteropUtil|OplusBluetoothInteropUtil|interopDatabaseMatch' decoded/smali* | head -n 500 || true
             echo "===== PROPERTY / SETTINGS / BROADCAST ALTERNATIVES ====="
             rg -n -i -C 3 'SystemProperties;->set|persist\.sys\.oplus\.bt\.le_audio|OplusLeAudioWhiteList|le_audio_white_list|DumoGroupInfo|Dumo' decoded/smali* decoded/res || true
             echo "===== SERVICE / RECEIVER DECLARATIONS ====="
