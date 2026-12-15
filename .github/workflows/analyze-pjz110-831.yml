@@ -1,0 +1,57 @@
+name: Decompile PJZ110 831 Bluetooth framework
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/analyze-pjz110-831.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  decompile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download previously extracted OTA artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49474292649 --repo Rogue55-bpc/LE-Audio-Probe \
+            --name pjz110-15.0.0.831-oplus-bt-files --dir bundle
+          test -s bundle/matches/system/system/app/Bluetooth/Bluetooth.apk
+
+      - name: Install JADX
+        run: |
+          url="$(curl -fsSL https://api.github.com/repos/skylot/jadx/releases/latest \
+            | jq -r '.assets[] | select(.name | test("^jadx-[0-9.]+\\.zip$")) | .browser_download_url' \
+            | head -n1)"
+          test -n "$url"
+          curl -fL "$url" -o /tmp/jadx.zip
+          mkdir -p /opt/jadx
+          unzip -q /tmp/jadx.zip -d /opt/jadx
+          chmod +x /opt/jadx/bin/jadx
+          /opt/jadx/bin/jadx --version
+
+      - name: Decompile Bluetooth framework APK
+        run: |
+          /opt/jadx/bin/jadx --threads-count 2 --show-bad-code \
+            -d decompiled/bluetooth \
+            bundle/matches/system/system/app/Bluetooth/Bluetooth.apk
+          grep -RniE 'OplusLeAudioWhiteList|isLeAudioAllowed|isLeAudioDevice|isLeaDevice|le_audio_white_list' \
+            decompiled/bluetooth/sources > bluetooth-hits.txt || true
+          test -s bluetooth-hits.txt
+          head -n 500 bluetooth-hits.txt
+
+      - name: Upload decompiled source and focused hits
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-831-bluetooth-decompiled
+          path: |
+            bluetooth-hits.txt
+            decompiled/bluetooth/sources/com/oplus/bluetooth/
+          if-no-files-found: warn
+          retention-days: 5
+          compression-level: 6
