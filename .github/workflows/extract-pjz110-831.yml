@@ -393,3 +393,60 @@ jobs:
           echo "===== Known native function windows ====="
           objdump -d -M intel --start-address=0xdaf2f0 --stop-address=0xdaf4f0 "$LIB" 2>/dev/null | head -n 250 || true
           objdump -d -M intel --start-address=0xd945bc --stop-address=0xd947bc "$LIB" 2>/dev/null | head -n 250 || true
+
+          echo "===== Resolve string xrefs with AArch64 disassembly ====="
+          python -m pip install --quiet capstone pyelftools
+          cat > /tmp/xrefs.py <<'PY'
+          from elftools.elf.elffile import ELFFile
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM
+          import sys
+          path=sys.argv[1]
+          needles=[b'interopDatabaseAddByUplayerNative',b'interopDatabaseMatchByTypeNative',
+                   b'OplusLeAudioWhiteList',b'bta_dm_sdp_result - match le a whitelist',
+                   b'interop_match_vendor_and_3bytes_product_id',b'broadcastVendorId',
+                   b'broadcastProductId']
+          with open(path,'rb') as fp:
+              elf=ELFFile(fp)
+              loads=[s for s in elf.iter_segments() if s['p_type']=='PT_LOAD']
+              targets={}
+              for sec in elf.iter_sections():
+                  if sec.name in ('.rodata','.data.rel.ro','.dynstr','.strtab'):
+                      raw=sec.data()
+                      for n in needles:
+                          pos=0
+                          while True:
+                              k=raw.find(n,pos)
+                              if k<0: break
+                              off=sec['sh_offset']+k
+                              va=next((s['p_vaddr']+off-s['p_offset'] for s in loads if s['p_offset']<=off<s['p_offset']+s['p_filesz']),None)
+                              if va is not None: targets[va]=n.decode(errors='replace')
+                              pos=k+1
+              print('STRING VAs:',[(hex(k),v) for k,v in sorted(targets.items())])
+              textsec=elf.get_section_by_name('.text')
+              if not textsec:
+                  print('NO .text section'); sys.exit(0)
+              code=textsec.data(); base=textsec['sh_addr']
+              md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=True
+              ins=list(md.disasm(code,base))
+              pages={}
+              hits=[]
+              for i,x in enumerate(ins):
+                  ops=x.operands
+                  if x.mnemonic=='adrp' and len(ops)>=2 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_IMM:
+                      pages[ops[0].reg_name]=ops[1].imm
+                  elif x.mnemonic=='adr' and len(ops)>=2 and ops[1].type==ARM64_OP_IMM:
+                      if ops[1].imm in targets: hits.append((i,ops[1].imm,x.mnemonic))
+                  elif x.mnemonic=='add' and len(ops)>=3 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_REG and ops[2].type==ARM64_OP_IMM:
+                      reg=x.reg_name(ops[1].reg)
+                      if reg in pages:
+                          addr=pages[reg]+ops[2].imm
+                          if addr in targets: hits.append((i,addr,x.mnemonic))
+                  if x.mnemonic in ('bl','blr'):
+                      pass
+              for idx,addr,mn in hits:
+                  print('\\nXREF',hex(ins[idx].address),mn,'->',hex(addr),targets[addr])
+                  for z in ins[max(0,idx-8):min(len(ins),idx+12)]:
+                      print(' ',hex(z.address),z.mnemonic,z.op_str)
+          PY
+          python /tmp/xrefs.py "$LIB" | tee /tmp/native-xrefs.txt
