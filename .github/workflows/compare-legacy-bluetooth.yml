@@ -11,10 +11,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install Android build tools
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" --install "build-tools;35.0.0"
       - name: Download PJZ110 15.0.0.821 full OTA
         shell: bash
         run: |
@@ -54,7 +50,8 @@ jobs:
           /tmp/jadx/bin/jadx --show-bad-code -d /tmp/jadx-out reports/Bluetooth-821.apk >/dev/null 2>&1 || true
           {
             echo '=== APK SIGNATURE ==='
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs reports/Bluetooth-821.apk || true
+            unzip -p reports/Bluetooth-821.apk META-INF/CERT.RSA > /tmp/legacy-cert.rsa || true
+            keytool -printcert -file /tmp/legacy-cert.rsa || true
             echo '=== MANIFEST PACKAGE ==='
             grep -n -E 'manifest |sharedUserId|versionCode|versionName|package=' /tmp/jadx-out/resources/AndroidManifest.xml | head -30
             echo '=== LE AUDIO CODE ==='
