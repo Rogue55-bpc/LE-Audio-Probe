@@ -331,3 +331,37 @@ jobs:
           grep -RniE 'interopDatabaseAdd|OplusBtIotCmd|IotCmd|ATCommand|AT_CMD|interopDatabaseMatchNative' bt-src/sources/com/oplus/bluetooth 2>/dev/null | head -n 500 || true
           echo "===== Manifest entry points ====="
           grep -nE 'activity|service|receiver|provider|permission|exported' bt-src/resources/AndroidManifest.xml 2>/dev/null | head -n 300 || true
+
+  inspect-iot-command-entry:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Inspect IoT command and interop entry callers
+        run: |
+          set -euo pipefail
+          JAR="prior/matches/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d src "$JAR" >/dev/null 2>&1 || true
+          for f in \
+            src/sources/com/oplus/bluetooth/feature/iot/OplusBtIotCmd.java \
+            src/sources/com/oplus/bluetooth/feature/atext/OplusBluetoothATCommandExtension.java \
+            src/sources/com/oplus/bluetooth/feature/atext/OplusBluetoothATCommand.java \
+            src/sources/com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannel.java; do
+            echo "===== $f ====="
+            if [ -f "$f" ]; then
+              sed -n '1,260p' "$f"
+            else
+              echo "NOT FOUND"
+            fi
+          done
+          echo "===== Call sites / exported components references ====="
+          grep -RniE 'getOplusBluetoothIotCmdExt|OplusBtIotCmd|interopDatabaseAdd\(|interopDatabaseAddByName\(' src/sources | head -n 500 || true
