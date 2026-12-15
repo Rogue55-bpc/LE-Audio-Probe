@@ -1,0 +1,45 @@
+name: Inspect Settings LE Audio controls
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-settings-leaudio-controller.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49527253660
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: Rogue55-bpc/LE-Audio-Probe
+          path: prior
+      - name: Extract Settings dex
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system_ext/priv-app/Settings/Settings.apk"
+          test -s "$APK"
+          mkdir -p reports/dex reports/classes6
+          unzip -p "$APK" classes3.dex > reports/dex/classes3.dex
+          unzip -p "$APK" classes6.dex > reports/dex/classes6.dex
+          unzip -p "$APK" AndroidManifest.xml > reports/AndroidManifest.xml
+      - name: Decompile Settings LE Audio controllers
+        run: |
+          set -euo pipefail
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code --single-class com.android.settings.development.BluetoothLeAudioAllowListPreferenceController --single-class-output reports/BluetoothLeAudioAllowListPreferenceController.java reports/dex/classes3.dex >/tmp/controller.log 2>&1 || true
+          /tmp/jadx/bin/jadx --show-bad-code -j 4 -d reports/classes6 reports/dex/classes6.dex >/tmp/classes6.log 2>&1 || true
+          grep -Rni -C 10 -E 'isBleAudioWhiteListEnable|persist.sys.oplus.bt.le_audio_white_list_enable|persist.bluetooth.leaudio.bypass_allow_list|bluetooth_bypass_leaudio_allowlist|le_audio_white_list_enable' reports > reports/settings-leaudio-references.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-settings-leaudio-controller-analysis
+          path: reports/
+          retention-days: 14
