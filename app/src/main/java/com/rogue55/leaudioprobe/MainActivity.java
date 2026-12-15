@@ -94,7 +94,12 @@ public class MainActivity extends Activity {
         probeButton = new Button(this);
         probeButton.setText("执行完整蓝牙诊断");
         probeButton.setOnClickListener(v -> startProbe());
-        layout.addView(probeButton);\n\n        Button scanButton = new Button(this);\n        scanButton.setText("扫描 i7 BLE 广播（10 秒）");\n        scanButton.setOnClickListener(v -> startBleEvidenceScan());\n        layout.addView(scanButton);
+        layout.addView(probeButton);
+
+        Button scanButton = new Button(this);
+        scanButton.setText("扫描 i7 BLE 广播（10 秒）");
+        scanButton.setOnClickListener(v -> startBleEvidenceScan());
+        layout.addView(scanButton);
 
         ScrollView scroll = new ScrollView(this);
         output = new TextView(this);
@@ -480,7 +485,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_BLE_SCAN) {\n            if (grantResults.length >= 2 && grantResults[0] == PackageManager.PERMISSION_GRANTED && grantResults[1] == PackageManager.PERMISSION_GRANTED) startBleEvidenceScan();\n            else append("未授予 BLE 扫描/定位权限，无法读取广播。");\n        } else if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
+        if (requestCode == REQUEST_BLE_SCAN) {
+            if (grantResults.length >= 2 && grantResults[0] == PackageManager.PERMISSION_GRANTED && grantResults[1] == PackageManager.PERMISSION_GRANTED) startBleEvidenceScan();
+            else append("未授予 BLE 扫描/定位权限，无法读取广播。");
+        } else if (requestCode == REQUEST_BLUETOOTH_CONNECT) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) startProbe();
             else append("未授予附近设备权限，无法读取蓝牙状态。");
         }
