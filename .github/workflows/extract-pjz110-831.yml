@@ -456,13 +456,15 @@ jobs:
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
           import sys
           with open(sys.argv[1],'rb') as fp:
-              e=ELFFile(fp); t=e.get_section_by_name('.text'); data=t.data(); base=t['sh_addr']
-              md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
-              for start,end in [(0xdaf2f0,0xdaf310),(0xdf8040,0xdf8180),(0xdf7920,0xdf7a80),(0xdf7a50,0xdf7bd0),(0x55dd00,0x55de30)]:
+              e=ELFFile(fp); md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
+              sections=[s for s in e.iter_sections() if int(s['sh_flags']) & 0x4 and s['sh_size']]
+              for start,end in [(0xdaf2f0,0xdaf500),(0xdf8040,0xdf8180),(0xdf7920,0xdf7a80),(0xdf7a50,0xdf7bd0),(0x55dc00,0x55e000)]:
                   print('\\n===== FUNCTION WINDOW',hex(start),hex(end),'=====')
-                  off=start-base
-                  if off<0 or off>=len(data): print('outside .text'); continue
-                  for x in md.disasm(data[off:end-base],start):
+                  sec=next((s for s in sections if s['sh_addr']<=start<s['sh_addr']+s['sh_size']),None)
+                  if sec is None: print('no executable section contains address'); continue
+                  print('SECTION',sec.name,'BASE',hex(sec['sh_addr']))
+                  data=sec.data(); off=start-sec['sh_addr']
+                  for x in md.disasm(data[off:min(len(data),end-sec['sh_addr'])],start):
                       print(hex(x.address),x.mnemonic,x.op_str)
           PY
           python /tmp/dumpfunc.py "$LIB" | tee /tmp/native-functions.txt
