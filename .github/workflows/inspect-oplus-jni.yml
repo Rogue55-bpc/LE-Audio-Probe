@@ -29,7 +29,7 @@ jobs:
           python -m pip install --quiet pyelftools capstone
           LIB="prior/matches/system/system/lib64/libbluetooth_jni.so"
           test -s "$LIB"
-          cat > /tmp/inspect.py <<'PY'
+          cat > /tmp/jni_scan.py <<'PY'
           from elftools.elf.elffile import ELFFile
           import struct, sys
           path=sys.argv[1]
@@ -95,7 +95,7 @@ jobs:
               f.seek(off); b=f.read(256).split(b'\\0',1)[0]
               print(hex(va),repr(b))
           PY
-          python /tmp/inspect.py "$LIB" | tee native-jni-inspection.txt
+          python /tmp/jni_scan.py "$LIB" | tee native-jni-inspection.txt
 
       - name: Inspect APK native declarations and class ownership
         run: |
