@@ -52,6 +52,12 @@ jobs:
           if [ ! -s report/resource-and-smali-hits.txt ]; then
             echo "No direct matches from apktool decode, or resource decode was unavailable." >> report/status.txt
           fi
+          echo "===== STATUS ====="
+          cat report/status.txt
+          echo "===== MATCHES ====="
+          cat report/resource-and-smali-hits.txt 2>/dev/null || true
+          echo "===== RESOURCE FILES ====="
+          cat report/bluetooth-resource-files.txt 2>/dev/null || true
 
       - name: Upload analysis report
         if: always()
