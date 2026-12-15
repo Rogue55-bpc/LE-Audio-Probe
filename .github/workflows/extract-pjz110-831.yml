@@ -51,7 +51,7 @@ jobs:
           OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
         run: |
           cat > /tmp/run_dumper.py <<'PY'
-          import httpx, sys
+          import httpx, sys, time
           original = httpx.Client
           def patched_client(*args, **kwargs):
               headers = dict(kwargs.pop("headers", {}) or {})
@@ -64,8 +64,24 @@ jobs:
               kwargs["headers"] = headers
               kwargs["http1"] = True
               kwargs["http2"] = False
+              kwargs["timeout"] = 180.0
               return original(*args, **kwargs)
           httpx.Client = patched_client
+
+          from payload_dumper.source import HttpSource
+          original_read_at = HttpSource.read_at
+          def read_at_with_retry(self, offset, length):
+              for attempt in range(5):
+                  try:
+                      return original_read_at(self, offset, length)
+                  except (httpx.TimeoutException, httpx.TransportError):
+                      if attempt == 4:
+                          raise
+                      delay = 2 ** (attempt + 1)
+                      print(f"HTTP range retry {attempt + 1}/4 after {delay}s: offset={offset} length={length}", file=sys.stderr)
+                      time.sleep(delay)
+          HttpSource.read_at = read_at_with_retry
+
           from payload_dumper.cli import main
           raise SystemExit(main(sys.argv[1:]))
           PY
@@ -75,7 +91,7 @@ jobs:
         env:
           OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
         run: |
-          python /tmp/run_dumper.py "$OTA_URL" -p system system_ext -o images -j 2
+          python /tmp/run_dumper.py "$OTA_URL" -p system system_ext -o images -j 1
           ls -lh images
 
       - name: Extract filesystem contents and locate OPLUS Bluetooth logic
@@ -111,7 +127,7 @@ jobs:
               mkdir -p "matches/$(dirname "$rel")"
               cp "$f" "matches/$rel"
               strings -a "$f" | grep -n -C 3 -E "$NEEDLES" > "reports/$(echo "$rel" | tr '/' '_').strings.txt" || true
-              printf '%s %s bytes\n' "$f" "$(stat -c %s "$f")" >> reports/matched-files.txt
+              printf '%s %s bytes\\n' "$f" "$(stat -c %s "$f")" >> reports/matched-files.txt
             fi
           done < <(find extracted -type f -print0)
 
