@@ -434,7 +434,7 @@ jobs:
               for i,x in enumerate(ins):
                   ops=x.operands
                   if x.mnemonic=='adrp' and len(ops)>=2 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_IMM:
-                      pages[ops[0].reg_name]=ops[1].imm
+                      pages[x.reg_name(ops[0].reg)]=ops[1].imm
                   elif x.mnemonic=='adr' and len(ops)>=2 and ops[1].type==ARM64_OP_IMM:
                       if ops[1].imm in targets: hits.append((i,ops[1].imm,x.mnemonic))
                   elif x.mnemonic=='add' and len(ops)>=3 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_REG and ops[2].type==ARM64_OP_IMM:
