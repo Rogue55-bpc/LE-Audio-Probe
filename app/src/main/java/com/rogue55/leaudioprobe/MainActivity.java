@@ -32,6 +32,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
@@ -188,34 +192,35 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_BLE_SCAN);
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_BLE_SCAN);
             return;
         }
         if (scanRunning) { append("扫描已经在进行。"); return; }
         bleScanner = adapter.getBluetoothLeScanner();
         if (bleScanner == null) { append("系统没有提供 BluetoothLeScanner。"); return; }
+
         output.setText("");
         bleResults.clear();
-        bleSeenAddresses.clear();
-        bondedAddresses.clear();
-        bleUniqueDeviceCount = 0;
+        i7Addresses.clear();
         try {
             for (BluetoothDevice bonded : adapter.getBondedDevices()) {
-                bondedAddresses.add(safeAddress(bonded));
+                if (isI7Name(safeName(bonded))) i7Addresses.add(safeAddress(bonded));
             }
         } catch (Throwable ignored) { }
-        append("========== BLE 广播取证（10 秒） ==========");
-        append("正在收集广播；扫描结束后自动去重，只显示已配对设备和耳机名称匹配项。");
+
+        append("正在扫描 i7，10 秒。扫描期间不刷屏，结束后只显示匹配结果。");
         bleScanCallback = new ScanCallback() {
             @Override public void onScanResult(int callbackType, ScanResult result) {
-                if (result != null) collectScanResult(result);
+                if (result != null) cacheScanResult(result);
             }
             @Override public void onBatchScanResults(List<ScanResult> results) {
-                if (results != null) for (ScanResult result : results) collectScanResult(result);
+                if (results != null) for (ScanResult result : results) cacheScanResult(result);
             }
             @Override public void onScanFailed(int errorCode) {
                 scanRunning = false;
                 append("BLE 扫描失败，错误码：" + errorCode);
+                renderBleResults();
             }
         };
         try {
@@ -226,57 +231,86 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { scanRunning = false; append("启动 BLE 扫描失败：" + describe(t)); }
     }
 
+    private void cacheScanResult(ScanResult result) {
+        String address = safeAddress(result.getDevice());
+        synchronized (bleResults) {
+            ScanResult previous = bleResults.get(address);
+            if (previous == null && bleResults.size() >= 256) return;
+            int newLength = result.getScanRecord() == null ? 0 : result.getScanRecord().getBytes().length;
+            int oldLength = previous == null || previous.getScanRecord() == null
+                    ? 0 : previous.getScanRecord().getBytes().length;
+            if (previous == null || newLength > oldLength
+                    || (newLength == oldLength && result.getRssi() > previous.getRssi())) {
+                bleResults.put(address, result);
+            }
+        }
+    }
+
     private void stopBleEvidenceScan() {
         if (!scanRunning || bleScanner == null || bleScanCallback == null) return;
         try { bleScanner.stopScan(bleScanCallback); }
         catch (Throwable t) { append("停止扫描时出现异常：" + describe(t)); }
         scanRunning = false;
-        renderBleEvidenceResults();
+        renderBleResults();
     }
 
-    private void collectScanResult(ScanResult result) {
-        BluetoothDevice device = result.getDevice();
-        String address = safeAddress(device);
-        if (bleSeenAddresses.add(address)) bleUniqueDeviceCount++;
-        ScanRecord record = result.getScanRecord();
-        String advertisedName = record == null ? "" : record.getDeviceName();
-        String systemName = safeName(device);
-        boolean paired = bondedAddresses.contains(address);
-        boolean namedMatch = isEarphoneName(advertisedName) || isEarphoneName(systemName);
-        if (!paired && !namedMatch) return;
-        ScanResult previous = bleResults.get(address);
-        if (previous == null || result.getRssi() > previous.getRssi()) bleResults.put(address, result);
-    }
+    private void renderBleResults() {
+        List<ScanResult> all;
+        synchronized (bleResults) { all = new ArrayList<>(bleResults.values()); }
+        List<ScanResult> matches = new ArrayList<>();
+        for (ScanResult result : all) if (isI7ScanResult(result)) matches.add(result);
 
-    private boolean isEarphoneName(String name) {
-        if (name == null) return false;
-        String value = name.toLowerCase(Locale.ROOT);
-        return value.contains("earfeel") || value.contains("rose")
-                || value.contains("弱水") || value.contains("i7");
-    }
-
-    private void renderBleEvidenceResults() {
         append("");
-        append("========== BLE 扫描结束 ==========");
-        append("扫描到的不同设备数：" + bleUniqueDeviceCount);
-        append("筛选出的已配对设备/耳机候选数：" + bleResults.size());
-        if (bleResults.isEmpty()) {
-            append("本轮没有捕获到已配对设备或名称匹配耳机的广播。");
-            append("无需查看或发送其他设备的数据。确认 i7 开机并靠近手机后再试一次即可。");
-            return;
+        append("========== i7 BLE 扫描结果 ==========");
+        append("扫描到 " + all.size() + " 个不同设备。");
+        if (!matches.isEmpty()) {
+            append("匹配到 " + matches.size() + " 个疑似 i7 设备：");
+            for (ScanResult result : matches) appendDetailedScanResult(result);
+        } else {
+            all.sort((a, b) -> Integer.compare(b.getRssi(), a.getRssi()));
+            append("暂时没能从名称识别 i7。只列出信号最强的 8 个设备供定位：");
+            int count = Math.min(8, all.size());
+            for (int i = 0; i < count; i++) {
+                ScanResult result = all.get(i);
+                ScanRecord record = result.getScanRecord();
+                String name = record != null && record.getDeviceName() != null
+                        ? record.getDeviceName() : safeName(result.getDevice());
+                List<ParcelUuid> uuids = record == null ? null : record.getServiceUuids();
+                append("[候选] " + name + " / " + safeAddress(result.getDevice())
+                        + " RSSI=" + result.getRssi()
+                        + " UUID=" + (uuids == null ? "无" : uuids.toString()));
+            }
+            if (all.isEmpty()) append("没有收到 BLE 广播。请确认 i7 已开机并靠近手机。");
         }
-        for (ScanResult result : bleResults.values()) dumpScanResult(result);
-        append("========== 以上仅为筛选结果 ==========");
+        append("========== 扫描结束 ==========");
     }
 
-    private void dumpScanResult(ScanResult result) {
+    private boolean isI7ScanResult(ScanResult result) {
+        String address = safeAddress(result.getDevice());
+        if (i7Addresses.contains(address)) return true;
+        ScanRecord record = result.getScanRecord();
+        String name = record == null ? "" : record.getDeviceName();
+        if (name == null || name.isEmpty()) name = safeName(result.getDevice());
+        return isI7Name(name);
+    }
+
+    private boolean isI7Name(String name) {
+        if (name == null) return false;
+        String normalized = name.toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+        return normalized.contains("i7") || normalized.contains("earfeel")
+                || normalized.contains("rose") || normalized.contains("弱水");
+    }
+
+    private void appendDetailedScanResult(ScanResult result) {
         ScanRecord record = result.getScanRecord();
         BluetoothDevice device = result.getDevice();
+        String name = record != null && record.getDeviceName() != null
+                ? record.getDeviceName() : safeName(device);
         append("");
-        append("[BLE] " + safeName(device) + " / " + safeAddress(device) + " RSSI=" + result.getRssi()
-                + " connectable=" + (Build.VERSION.SDK_INT >= 26 ? result.isConnectable() : "API<26")
+        append("[i7 BLE] " + name + " / " + safeAddress(device) + " RSSI=" + result.getRssi()
+                + " connectable=" + result.isConnectable()
                 + " PHY=" + result.getPrimaryPhy() + "/" + result.getSecondaryPhy()
-                + " SID=" + (Build.VERSION.SDK_INT >= 26 ? result.getAdvertisingSid() : -1));
+                + " SID=" + result.getAdvertisingSid());
         if (record == null) { append("  ScanRecord=null"); return; }
         byte[] raw = record.getBytes();
         append("  Raw AD (" + (raw == null ? 0 : raw.length) + " bytes): " + hex(raw));
