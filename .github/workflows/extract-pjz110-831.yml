@@ -458,7 +458,7 @@ jobs:
           with open(sys.argv[1],'rb') as fp:
               e=ELFFile(fp); md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
               sections=[s for s in e.iter_sections() if int(s['sh_flags']) & 0x4 and s['sh_size']]
-              for start,end in [(0xdaf2f0,0xdaf500),(0xdf8040,0xdf8180),(0xdf7920,0xdf7a80),(0xdf7a50,0xdf7bd0),(0x55dc00,0x55e000)]:
+              for start,end in [(0xd945bc,0xd947bc),(0xdaf2f0,0xdaf500),(0xdaf3bc,0xdaf550),(0xdf8040,0xdf8180),(0xdf7920,0xdf7a80),(0xdf7a50,0xdf7bd0),(0x55dc00,0x55e000)]:
                   print('\\n===== FUNCTION WINDOW',hex(start),hex(end),'=====')
                   sec=next((s for s in sections if s['sh_addr']<=start<s['sh_addr']+s['sh_size']),None)
                   if sec is None: print('no executable section contains address'); continue
