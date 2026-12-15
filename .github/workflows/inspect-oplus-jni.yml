@@ -1,0 +1,124 @@
+name: Inspect OPLUS Bluetooth JNI registration
+
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-oplus-jni.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+
+      - name: Inspect JNI registration tables and native config strings
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyelftools capstone
+          LIB="prior/matches/system/system/lib64/libbluetooth_jni.so"
+          test -s "$LIB"
+          cat > /tmp/inspect.py <<'PY'
+          from elftools.elf.elffile import ELFFile
+          import struct, sys
+          path=sys.argv[1]
+          needles=[
+            b'interopDatabaseAddByUplayerNative',
+            b'interopDatabaseMatchByTypeNative',
+            b'interopDatabaseMatchNative',
+            b'classInitNative',
+            b'OplusLeAudioWhiteList',
+            b'broadcastVendorId', b'broadcastProductId'
+          ]
+          with open(path,'rb') as f:
+            elf=ELFFile(f)
+            loads=[s for s in elf.iter_segments() if s['p_type']=='PT_LOAD']
+            sections=list(elf.iter_sections())
+            targets={}
+            for sec in sections:
+              if not sec['sh_size']: continue
+              raw=sec.data()
+              for needle in needles:
+                p=0
+                while True:
+                  k=raw.find(needle,p)
+                  if k<0: break
+                  off=sec['sh_offset']+k
+                  va=next((x['p_vaddr']+off-x['p_offset'] for x in loads if x['p_offset']<=off<x['p_offset']+x['p_filesz']),None)
+                  if va is not None: targets[va]=(needle.decode(),sec.name,off)
+                  p=k+1
+            print('=== STRING LOCATIONS ===')
+            for va,v in sorted(targets.items()): print(hex(va),v)
+            print('=== POINTER XREFS TO JNI STRING NAMES ===')
+            for target,(name,_,_) in sorted(targets.items()):
+              if 'interopDatabase' not in name and name!='classInitNative': continue
+              ptr=struct.pack('<Q',target)
+              print('--',name,hex(target))
+              count=0
+              for sec in sections:
+                if not sec['sh_size'] or sec['sh_type']=='SHT_NOBITS': continue
+                raw=sec.data()
+                p=0
+                while True:
+                  k=raw.find(ptr,p)
+                  if k<0: break
+                  count+=1
+                  base=sec['sh_addr']
+                  va=base+k
+                  print('xref',sec.name,'fileoff',hex(sec['sh_offset']+k),'VA',hex(va))
+                  lo=max(0,k-40); hi=min(len(raw),k+72)
+                  for q in range(lo//8*8,hi//8*8,8):
+                    val=struct.unpack_from('<Q',raw,q)[0]
+                    targetsec=next((x for x in sections if x['sh_addr']<=val<x['sh_addr']+x['sh_size']),None)
+                    tag=targetsec.name if targetsec else ''
+                    print(' ',hex(base+q),hex(val),tag)
+                  if count>=30: break
+                  p=k+1
+              print('total refs (capped):',count)
+            print('=== C STRINGS AT CONFIG CANDIDATE VAS ===')
+            for va in [0xe7534,0xa0a70]:
+              seg=next((x for x in loads if x['p_vaddr']<=va<x['p_vaddr']+x['p_filesz']),None)
+              if not seg:
+                print(hex(va),'not in file-backed PT_LOAD'); continue
+              off=seg['p_offset']+va-seg['p_vaddr']
+              f.seek(off); b=f.read(256).split(b'\\0',1)[0]
+              print(hex(va),repr(b))
+          PY
+          python /tmp/inspect.py "$LIB" | tee native-jni-inspection.txt
+
+      - name: Inspect APK native declarations and class ownership
+        run: |
+          set -euo pipefail
+          APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
+          test -s "$APK"
+          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          mkdir -p /tmp/jadx
+          unzip -q /tmp/jadx.zip -d /tmp/jadx
+          chmod +x /tmp/jadx/bin/jadx
+          /tmp/jadx/bin/jadx --show-bad-code -d bt-src "$APK" >/dev/null 2>&1 || true
+          echo "=== OplusBtNativeChannelUtils native methods ==="
+          grep -n -C 4 -E 'native .*interop|classInitNative|class OplusBtNativeChannelUtils' bt-src/sources/com/oplus/bluetooth/feature/nativechannel/OplusBtNativeChannelUtils.java || true
+          echo "=== All native methods in OPLUS bluetooth classes containing interop ==="
+          grep -RniE 'native .*interop|interopDatabaseMatchByTypeNative|interopDatabaseMatchNative' bt-src/sources/com/oplus/bluetooth 2>/dev/null | head -n 300 || true
+          echo "=== Classes with OplusBtNativeChannelUtils name across APK ==="
+          find bt-src/sources -iname '*OplusBtNativeChannelUtils*' -o -iname '*NativeChannel*' | head -n 100 || true
+
+      - name: Upload focused report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oplus-jni-registration-inspection
+          path: native-jni-inspection.txt
+          if-no-files-found: warn
+          retention-days: 7
