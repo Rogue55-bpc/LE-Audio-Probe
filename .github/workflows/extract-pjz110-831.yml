@@ -1,0 +1,112 @@
+name: Extract PJZ110 15.0.0.831 Bluetooth files
+
+on:
+  push:
+    paths:
+      - ".github/workflows/extract-pjz110-831.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install filesystem tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils e2fsprogs
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install payload dumper
+        run: python -m pip install --upgrade android-payload-dumper
+
+      - name: Probe OTA and list partitions
+        env:
+          OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
+        run: |
+          cat > /tmp/run_dumper.py <<'PY'
+          import httpx, os, sys
+          original = httpx.Client
+          def patched_client(*args, **kwargs):
+              headers = dict(kwargs.pop("headers", {}) or {})
+              headers.update({
+                  "User-Agent": "Dalvik/2.1.0 (Linux; Android 16)",
+                  "userId": "oplus-ota|16002018",
+                  "Accept": "*/*",
+                  "Accept-Encoding": "identity",
+              })
+              kwargs["headers"] = headers
+              kwargs["http1"] = True
+              kwargs["http2"] = False
+              return original(*args, **kwargs)
+          httpx.Client = patched_client
+          from payload_dumper.cli import main
+          raise SystemExit(main(sys.argv[1:]))
+          PY
+          python /tmp/run_dumper.py "$OTA_URL" -l --json | tee partition-list.json
+
+      - name: Extract only system and system_ext
+        env:
+          OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
+        run: |
+          python /tmp/run_dumper.py "$OTA_URL" -p system system_ext -o images -j 2
+          ls -lh images
+
+      - name: Extract filesystem contents and locate OPLUS Bluetooth logic
+        run: |
+          set -euo pipefail
+          mkdir -p extracted matches reports
+          for part in system system_ext; do
+            img="images/${part}.img"
+            [ -f "$img" ] || { echo "Missing $img"; exit 1; }
+            desc="$(file -b "$img")"
+            echo "$part: $desc" | tee -a reports/filesystems.txt
+            dest="extracted/$part"
+            mkdir -p "$dest"
+            if echo "$desc" | grep -qi 'EROFS'; then
+              fsck.erofs --extract="$dest" "$img"
+            elif echo "$desc" | grep -qi 'ext[234] filesystem'; then
+              debugfs -R "rdump / $dest" "$img"
+            else
+              echo "Unsupported filesystem for $part: $desc" | tee -a reports/filesystems.txt
+              exit 2
+            fi
+          done
+
+          find extracted -type f -print0 |
+            xargs -0 -r grep -aIlE 'OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid' |
+            while IFS= read -r f; do
+              rel="${f#extracted/}"
+              mkdir -p "matches/$(dirname "$rel")"
+              cp "$f" "matches/$rel"
+              strings -a "$f" |
+                grep -n -C 3 -E 'OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid'                 > "reports/$(echo "$rel" | tr '/' '_').strings.txt" || true
+            done
+
+          echo "Matched files:"
+          find matches -type f -printf '%p %s bytes\n' | tee reports/matched-files.txt
+          test -n "$(find matches -type f -print -quit)"
+
+      - name: Upload focused analysis bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          path: |
+            partition-list.json
+            reports/
+            matches/
+          if-no-files-found: warn
+          retention-days: 3
+          compression-level: 1
