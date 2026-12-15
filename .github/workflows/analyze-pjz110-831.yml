@@ -37,9 +37,14 @@ jobs:
 
       - name: Decompile Bluetooth framework APK
         run: |
+          set +e
           /opt/jadx/bin/jadx --threads-count 2 --show-bad-code \
             -d decompiled/bluetooth \
             bundle/matches/system/system/app/Bluetooth/Bluetooth.apk
+          jadx_status=$?
+          set -e
+          echo "JADX exit status: $jadx_status (partial output is acceptable)"
+          test -d decompiled/bluetooth/sources
           grep -RniE 'OplusLeAudioWhiteList|isLeAudioAllowed|isLeAudioDevice|isLeaDevice|le_audio_white_list' \
             decompiled/bluetooth/sources > bluetooth-hits.txt || true
           test -s bluetooth-hits.txt
