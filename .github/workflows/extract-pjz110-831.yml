@@ -365,3 +365,31 @@ jobs:
           done
           echo "===== Call sites / exported components references ====="
           grep -RniE 'getOplusBluetoothIotCmdExt|OplusBtIotCmd|interopDatabaseAdd\(|interopDatabaseAddByName\(' src/sources | head -n 500 || true
+
+  inspect-native-interop-gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download previously extracted OTA files
+        uses: actions/download-artifact@v4
+        with:
+          name: pjz110-15.0.0.831-oplus-bt-files
+          run-id: 49506494911
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Inspect JNI registration and native whitelist paths
+        run: |
+          set -euo pipefail
+          LIB="prior/matches/system/system/lib64/libbluetooth_jni.so"
+          test -s "$LIB"
+          echo "===== ELF identity ====="
+          file "$LIB"
+          readelf -h "$LIB" | head -n 40
+          echo "===== Dynamic symbols matching interop / LE audio ====="
+          (readelf -Ws "$LIB" || true) | grep -iE 'interop|le_audio|whitelist|white_list|lea_device' | head -n 300 || true
+          echo "===== Exported dynamic symbols ====="
+          (nm -D -C "$LIB" 2>/dev/null || true) | grep -iE 'interop|le_audio|whitelist|white_list|lea_device' | head -n 300 || true
+          echo "===== String offsets ====="
+          strings -a -t x "$LIB" | grep -iE 'interopDatabase(Add|Match)|OplusLeAudioWhiteList|interop_match_vendor_and_3bytes_product_id|bta_dm_sdp_result|oplus_handle_filter_uuid|oplus_btif_is_lea_device|broadcastVendorId|broadcastProductId' | head -n 300 || true
+          echo "===== Known native function windows ====="
+          objdump -d -M intel --start-address=0xdaf2f0 --stop-address=0xdaf4f0 "$LIB" 2>/dev/null | head -n 250 || true
+          objdump -d -M intel --start-address=0xd945bc --stop-address=0xd947bc "$LIB" 2>/dev/null | head -n 250 || true
