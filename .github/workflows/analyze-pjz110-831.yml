@@ -56,7 +56,9 @@ jobs:
           name: pjz110-831-bluetooth-decompiled
           path: |
             bluetooth-hits.txt
-            decompiled/bluetooth/sources/com/oplus/bluetooth/\n            decompiled/bluetooth/sources/com/android/bluetooth/btservice/\n            decompiled/bluetooth/sources/com/android/bluetooth/le_audio/\n
+            decompiled/bluetooth/sources/com/oplus/bluetooth/
+            decompiled/bluetooth/sources/com/android/bluetooth/btservice/
+            decompiled/bluetooth/sources/com/android/bluetooth/le_audio/\n
           if-no-files-found: warn
           retention-days: 5
           compression-level: 6
