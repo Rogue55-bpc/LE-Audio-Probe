@@ -1,0 +1,62 @@
+name: Analyze OPLUS Bluetooth Native Channel
+
+on:
+  push:
+    paths:
+      - ".github/workflows/analyze-oplus-bt-channel.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download extracted PJZ110 Bluetooth files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/Rogue55-bpc/LE-Audio-Probe/actions/artifacts/16849051942/zip" -o files.zip
+          unzip -q files.zip -d firmware
+          find firmware -type f | sort
+          APK="$(find firmware -type f -name Bluetooth.apk | head -n1)"
+          test -n "$APK"
+          mkdir -p input
+          cp "$APK" input/Bluetooth.apk
+          sha256sum input/Bluetooth.apk
+
+      - name: Decode Bluetooth package and trace OPLUS channel
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y apktool default-jre-headless ripgrep
+          mkdir -p report
+          apktool d -f input/Bluetooth.apk -o decoded > report/apktool.log 2>&1
+          {
+            echo "===== MANIFEST COMPONENTS ====="
+            rg -n -i -C 3 'exported=|permission=|service|receiver|provider|activity' decoded/AndroidManifest.xml || true
+            echo "===== NATIVE CHANNEL SYMBOL REFERENCES ====="
+            rg -n -i -C 5 'OplusBtNativeChannelUtils|IOplusBluetoothNativeChannel|interopDatabaseMatch|interopDatabaseMatchNative|OplusLeAudioRemoteDevice|OplusLeAdapterService|setDumoGroupInfo|onDumoGroupInfo' decoded/smali* || true
+            echo "===== NATIVE CHANNEL IMPLEMENTATIONS ====="
+            rg -n -i -C 4 'implements .*IOplusBluetoothNativeChannel|interopDatabaseMatchNative|native .*interop|native .*Oplus' decoded/smali* || true
+            echo "===== PROPERTY / SETTINGS / BROADCAST ALTERNATIVES ====="
+            rg -n -i -C 3 'SystemProperties;->set|persist\.sys\.oplus\.bt\.le_audio|OplusLeAudioWhiteList|le_audio_white_list|DumoGroupInfo|Dumo' decoded/smali* decoded/res || true
+            echo "===== SERVICE / RECEIVER DECLARATIONS ====="
+            rg -n -i -C 5 '<service|<receiver|<provider|<activity' decoded/AndroidManifest.xml || true
+            echo "===== RELATED CLASS FILES ====="
+            find decoded/smali* -type f | grep -Ei 'Oplus.*(Bluetooth|LeAudio)|Bluetooth.*Oplus|NativeChannel|Dumo' | sort || true
+          } > report/oplus-channel-analysis.txt
+          cat report/oplus-channel-analysis.txt
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-oplus-bt-channel-analysis
+          path: report/
+          retention-days: 7
