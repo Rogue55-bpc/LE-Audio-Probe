@@ -81,7 +81,7 @@ jobs:
           rg -n -F -C 10 'isAvailable()Z' decoded/smali*/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali > report/controller-availability.txt 2>/dev/null || true
           rg -n -F -C 8 'BluetoothLeAudioAllowListPreferenceController' decoded/smali* > report/controller-registration-smali.txt 2>/dev/null || true
 
-          for f in report/controller-references.txt report/preference-key-references.txt report/developer-settings-registration-candidates.txt report/relevant-xml-files.txt report/relevant-xml-content.txt report/controller-availability.txt report/controller-registration-smali.txt; do
+          for f in report/implementation-and-alternate-entrypoints.txt report/controller-references.txt report/preference-key-references.txt report/developer-settings-registration-candidates.txt report/relevant-xml-files.txt report/relevant-xml-content.txt report/controller-availability.txt report/controller-registration-smali.txt; do
             echo "===== $f ====="
             cat "$f" 2>/dev/null || true
           done
