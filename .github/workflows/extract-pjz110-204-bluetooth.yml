@@ -66,13 +66,8 @@ jobs:
           unzip -p "$APK" META-INF/com/android/build/gradle/app-metadata.properties > output/apk-metadata.txt 2>/dev/null || true
       - name: Inspect package signature and manifest
         run: |
-          curl -L --retry 3 -o /tmp/build-tools.zip https://dl.google.com/android/repository/build-tools_r35-linux.zip
-          mkdir -p /tmp/build-tools
-          unzip -q /tmp/build-tools.zip -d /tmp/build-tools
-          BT="$(find /tmp/build-tools -type f -name apksigner | head -n1)"
-          AAPT="$(find /tmp/build-tools -type f -name aapt | head -n1)"
-          "$BT" verify --print-certs output/Bluetooth-15.0.0.204.apk | tee output/signature.txt
-          "$AAPT" dump badging output/Bluetooth-15.0.0.204.apk | head -n 40 > output/badging.txt || true
+          unzip -p output/Bluetooth-15.0.0.204.apk META-INF/CERT.RSA > output/cert.rsa || true
+          keytool -printcert -file output/cert.rsa > output/signature.txt 2>&1 || true
       - name: Decompile relevant Bluetooth Java logic
         run: |
           curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
@@ -81,6 +76,11 @@ jobs:
           chmod +x /tmp/jadx/bin/jadx
           /tmp/jadx/bin/jadx --show-bad-code -d output/jadx output/Bluetooth-15.0.0.204.apk >/tmp/jadx.log 2>&1 || true
           grep -RniE 'processInitProfilePriorities|isLeAudioAllowed|isLeAudioDevice|OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY' output/jadx > output/leaudio-gates.txt || true
+          mkdir -p output/classes
+          for rel in com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java com/android/bluetooth/le_audio/LeAudioService.java com/android/bluetooth/btservice/PhonePolicy.java com/android/bluetooth/btservice/AdapterService.java com/android/bluetooth/btservice/RemoteDevices.java com/android/bluetooth/btservice/OplusLeAdapterService.java; do
+            if [ -f "output/jadx/sources/$rel" ]; then mkdir -p "output/classes/$(dirname "$rel")"; cp "output/jadx/sources/$rel" "output/classes/$rel"; fi
+          done
+          cp output/jadx/resources/AndroidManifest.xml output/AndroidManifest.xml 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: pjz110-15.0.0.204-bluetooth-analysis
