@@ -1,0 +1,65 @@
+name: Inspect PJZ110 831 Settings Bluetooth whitelist switch
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/analyze-settings-pjz110-831.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Download extracted Settings APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49474292649 --repo Rogue55-bpc/LE-Audio-Probe \
+            --name pjz110-15.0.0.831-oplus-bt-files --dir bundle
+          test -s bundle/matches/system_ext/priv-app/Settings/Settings.apk
+
+      - name: Install JADX
+        run: |
+          url="$(curl -fsSL https://api.github.com/repos/skylot/jadx/releases/latest \
+            | jq -r '.assets[] | select(.name | test("^jadx-[0-9.]+\\.zip$")) | .browser_download_url' \
+            | head -n1)"
+          test -n "$url"
+          curl -fL "$url" -o /tmp/jadx.zip
+          mkdir -p /opt/jadx
+          unzip -q /tmp/jadx.zip -d /opt/jadx
+          chmod +x /opt/jadx/bin/jadx
+
+      - name: Decompile Settings and isolate whitelist implementation
+        run: |
+          set +e
+          /opt/jadx/bin/jadx --threads-count 4 --no-res --show-bad-code \
+            -d decompiled/settings \
+            bundle/matches/system_ext/priv-app/Settings/Settings.apk
+          jadx_status=$?
+          set -e
+          echo "JADX exit status: $jadx_status (partial output is acceptable)"
+          test -d decompiled/settings/sources
+          grep -RniE 'isBleAudioWhiteListEnable|le_audio_white_list_enable|persist.sys.oplus.bt.le_audio_white_list' \
+            decompiled/settings/sources > settings-hits.txt || true
+          test -s settings-hits.txt
+          mkdir -p settings-relevant
+          cut -d: -f1 settings-hits.txt | sort -u | while read -r f; do
+            cp --parents "$f" settings-relevant/
+          done
+          head -n 300 settings-hits.txt
+
+      - name: Upload focused Settings sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: pjz110-831-settings-whitelist-source
+          path: |
+            settings-hits.txt
+            settings-relevant/
+          if-no-files-found: warn
+          retention-days: 5
+          compression-level: 6
