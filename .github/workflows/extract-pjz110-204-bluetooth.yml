@@ -64,13 +64,14 @@ jobs:
           test -s "$APK"
           cp "$APK" output/Bluetooth-15.0.0.204.apk
           sha256sum "$APK" | tee output/sha256.txt
-          for lib in system/lib64/libbluetooth_jni.so system/lib/libbluetooth_jni.so system/lib64/libbluetooth.so system/lib/libbluetooth.so; do
-            if [ -f "extracted/$lib" ]; then
-              cp "extracted/$lib" "output/$(basename "$lib")"
-              strings -a "extracted/$lib" | grep -iE 'OplusLeAudioWhiteList|interop_match_vendor_and_3bytes_product_id|bta_dm_sdp_result|LE Audio device is|oplus_handle_filter_uuid|oplus_btif_is_lea_device|broadcastVendorId|broadcastProductId' > "output/$(basename "$lib").strings.txt" || true
-            fi
+          mkdir -p output/native
+          find extracted -type f \( -name libbluetooth_jni.so -o -name libbluetooth.so \) -print0 | while IFS= read -r -d '' lib; do
+            rel="${lib#extracted/}"
+            name="${rel//\//_}"
+            cp "$lib" "output/native/$name"
+            strings -a "$lib" | grep -iE 'OplusLeAudioWhiteList|interop_match_vendor_and_3bytes_product_id|bta_dm_sdp_result|LE Audio device is|oplus_handle_filter_uuid|oplus_btif_is_lea_device|broadcastVendorId|broadcastProductId' > "output/native/$name.strings.txt" || true
           done
-          sha256sum output/*.so > output/native-sha256.txt 2>/dev/null || true
+          sha256sum output/native/*.so > output/native-sha256.txt 2>/dev/null || true
       - name: Inspect APK signature and manifest
         run: |
           unzip -p output/Bluetooth-15.0.0.204.apk META-INF/CERT.RSA > output/cert.rsa || true
