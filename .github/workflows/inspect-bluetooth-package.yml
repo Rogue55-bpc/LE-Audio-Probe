@@ -27,18 +27,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
+          APK="$(find prior -type f -name Bluetooth.apk | head -1)"
+          echo "Selected APK: $APK"
+          test -n "$APK"
           test -s "$APK"
           BT="/usr/bin"
           mkdir -p reports
           {
             echo "=== ZIP/APK ==="
             ls -lh "$APK"
-            unzip -l "$APK" | head -40
+            unzip -l "$APK" | head -40 || true
             echo "=== BADGING ==="
-            "$BT/aapt" dump badging "$APK" | head -60
+            "$BT/aapt" dump badging "$APK" | head -60 || true
             echo "=== MANIFEST ==="
-            "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | head -260
+            "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | head -260 || true
             echo "=== SIGNATURE ==="
             "$BT/apksigner" verify --verbose --print-certs "$APK"
             echo "=== APK CERTIFICATE FILES ==="
@@ -69,9 +71,10 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
           unzip -q /tmp/jadx.zip -d /tmp/jadx
           chmod +x /tmp/jadx/bin/jadx
-          /tmp/jadx/bin/jadx --show-bad-code -d src prior/matches/system/system/app/Bluetooth/Bluetooth.apk >/dev/null 2>&1 || true
+          APK="$(find prior -type f -name Bluetooth.apk | head -1)"
+          /tmp/jadx/bin/jadx --show-bad-code -d src "$APK" >/dev/null 2>&1 || true
           {
-            grep -Rni -C 5 -E 'OplusLeAudioWhiteList|INTEROP_LE_AUDIO_CONNECT_WHITELIST|interopDatabase(Add|Remove|Match)|whiltelist\.change|processInitProfilePriorities|isLeAudioAllowed|setConnectionPolicy|le_audio_connection_by_default|bypass_allow_list' src/sources/com/android/bluetooth src/sources/com/oplus/bluetooth 2>/dev/null || true
+            grep -Rni -C 5 -E 'OplusLeAudioWhiteList|INTEROP_LE_AUDIO_CONNECT_WHITELIST|interopDatabase(Add|Remove|Match)|whiltelist\.change|processInitProfilePriorities|isLeAudioAllowed|setConnectionPolicy|le_audio_connection_by_default|bypass_allow_list|ALLOWLIST_BLUETOOTH_DEVICE|sharedUserId|sharedUserMaxSdkVersion' src 2>/dev/null || true
           } > reports/bluetooth-leaudio-callpaths.txt
       - uses: actions/upload-artifact@v4
         with:
