@@ -8,6 +8,10 @@ import android.bluetooth.BluetoothLeAudio;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothStatusCodes;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,6 +36,26 @@ public class MainActivity extends Activity {
     private BluetoothAdapter adapter;
     private boolean waitingForProfile = false;
     private long requestGeneration = 0;
+    private boolean receiverRegistered = false;
+
+    private final BroadcastReceiver leAudioStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || output == null) return;
+            String action = intent.getAction();
+            if (!BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED.equals(action)) return;
+            int state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1);
+            int previous = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1);
+            BluetoothDevice device = null;
+            if (Build.VERSION.SDK_INT >= 33) {
+                device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
+            } else {
+                device = (BluetoothDevice) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            }
+            append("[LE Audio 状态广播] " + (device == null ? "未知设备" : safeName(device) + " / " + safeAddress(device))
+                    + "：" + profileState(previous) + " → " + profileState(state));
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -64,6 +88,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(layout);
+        registerLeAudioStateReceiver();
         append("LE Audio Probe（只读诊断）");
         append("系统 API: " + Build.VERSION.SDK_INT);
         append("BluetoothAdapter: " + (adapter == null ? "不可用" : "可用"));
@@ -204,6 +229,16 @@ public class MainActivity extends Activity {
                                     int state = leAudio.getConnectionState(device);
                                     append(safeName(device) + "： " + profileState(state)
                                             + " / " + safeAddress(device));
+                                    if (Build.VERSION.SDK_INT >= 33) {
+                                        try {
+                                            int groupId = leAudio.getGroupId(device);
+                                            append("  LE Audio Group ID: " + groupId
+                                                    + (groupId == BluetoothLeAudio.GROUP_ID_INVALID
+                                                    ? "（无有效 LE Audio 组）" : "（已分组）"));
+                                        } catch (Throwable groupError) {
+                                            append("  LE Audio Group ID 查询失败: " + describe(groupError));
+                                        }
+                                    }
                                     if (state == BluetoothProfile.STATE_CONNECTED) {
                                         connectedCount++;
                                     }
@@ -257,6 +292,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void registerLeAudioStateReceiver() {
+        if (receiverRegistered) return;
+        IntentFilter filter = new IntentFilter(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(leAudioStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(leAudioStateReceiver, filter);
+            }
+            receiverRegistered = true;
+            append("已监听 LE Audio 连接状态广播（仅记录状态，不发起连接）。");
+        } catch (Throwable t) {
+            append("注册 LE Audio 状态监听失败: " + describe(t));
+        }
+    }
+
     private String featureStatus(int status) {
         if (status == BluetoothStatusCodes.FEATURE_SUPPORTED) return "支持（FEATURE_SUPPORTED）";
         if (status == BluetoothStatusCodes.FEATURE_NOT_SUPPORTED) return "不支持（FEATURE_NOT_SUPPORTED）";
@@ -304,6 +355,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         requestGeneration++;
         waitingForProfile = false;
+        if (receiverRegistered) {
+            try { unregisterReceiver(leAudioStateReceiver); } catch (Throwable ignored) { }
+            receiverRegistered = false;
+        }
         super.onDestroy();
     }
 }
