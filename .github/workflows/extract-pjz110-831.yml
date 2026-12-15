@@ -87,10 +87,11 @@ jobs:
           PY
           python /tmp/run_dumper.py "$OTA_URL" -l --json | tee partition-list.json
 
-      - name: Extract only system_ext
+      - name: Extract system and system_ext
         env:
           OTA_URL: https://gauss-componentotacostmanual-cn.allawnfs.com/remove-7d2ca65bd7e500c3623549c6f467b777/component-ota/25/06/13/5878414eb5a042c6aed39dc29ff7c590.zip
         run: |
+          python /tmp/run_dumper.py "$OTA_URL" -p system -o images -j 1
           python /tmp/run_dumper.py "$OTA_URL" -p system_ext -o images -j 1
           ls -lh images
 
@@ -98,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p extracted matches reports
-          for part in system_ext; do
+          for part in system system_ext; do
             img="images/${part}.img"
             [ -f "$img" ] || { echo "Missing $img"; exit 1; }
             desc="$(file -b "$img")"
@@ -118,7 +119,7 @@ jobs:
             test "$count" -gt 0
           done
 
-          NEEDLES='OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid'
+          NEEDLES='OplusLeAudioWhiteList|le_audio_white_list_enable|LE Audio device is in Whitelist|interop_match_vendor_and_3bytes_product_id|oplus_btif_is_lea_device|oplus_handle_filter_uuid|OplusBTFactoryImpl|IOplusBluetoothNativeChannel|OplusBTFactory|OplusFeatureCache|OplusFeatureManager|OplusBtNativeChannel'
           : > reports/scan-errors.txt
           : > reports/matched-files.txt
           while IFS= read -r -d '' f; do
