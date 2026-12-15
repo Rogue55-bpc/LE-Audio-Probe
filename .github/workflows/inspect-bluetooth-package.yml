@@ -19,17 +19,17 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: Rogue55-bpc/LE-Audio-Probe
           path: prior
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android build tools
-        run: sdkmanager "build-tools;35.0.0" "platform-tools"
+      - name: Install APK inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aapt apksigner unzip curl python3
       - name: Inspect current Bluetooth APK
         shell: bash
         run: |
           set -euo pipefail
           APK="prior/matches/system/system/app/Bluetooth/Bluetooth.apk"
           test -s "$APK"
-          BT="$ANDROID_HOME/build-tools/35.0.0"
+          BT="/usr/bin"
           mkdir -p reports
           {
             echo "=== ZIP/APK ==="
