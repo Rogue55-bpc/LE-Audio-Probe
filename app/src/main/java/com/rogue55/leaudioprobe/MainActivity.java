@@ -34,6 +34,9 @@ import android.widget.TextView;
 
 import java.util.List;
 import java.util.Set;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH_CONNECT = 1001;
@@ -42,6 +45,10 @@ public class MainActivity extends Activity {
     private BluetoothLeScanner bleScanner;
     private ScanCallback bleScanCallback;
     private boolean scanRunning = false;
+    private final Map<String, ScanResult> bleResults = new LinkedHashMap<>();
+    private final Set<String> bleSeenAddresses = new HashSet<>();
+    private final Set<String> bondedAddresses = new HashSet<>();
+    private int bleUniqueDeviceCount = 0;
     private static final long PROFILE_TIMEOUT_MS = 12000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -186,15 +193,24 @@ public class MainActivity extends Activity {
         if (scanRunning) { append("扫描已经在进行。"); return; }
         bleScanner = adapter.getBluetoothLeScanner();
         if (bleScanner == null) { append("系统没有提供 BluetoothLeScanner。"); return; }
-        append("");
+        output.setText("");
+        bleResults.clear();
+        bleSeenAddresses.clear();
+        bondedAddresses.clear();
+        bleUniqueDeviceCount = 0;
+        try {
+            for (BluetoothDevice bonded : adapter.getBondedDevices()) {
+                bondedAddresses.add(safeAddress(bonded));
+            }
+        } catch (Throwable ignored) { }
         append("========== BLE 广播取证（10 秒） ==========");
-        append("请让 i7 保持开机并靠近手机；扫描结果会列出附近所有 BLE 设备。");
+        append("正在收集广播；扫描结束后自动去重，只显示已配对设备和耳机名称匹配项。");
         bleScanCallback = new ScanCallback() {
             @Override public void onScanResult(int callbackType, ScanResult result) {
-                if (result != null) dumpScanResult(result);
+                if (result != null) collectScanResult(result);
             }
             @Override public void onBatchScanResults(List<ScanResult> results) {
-                if (results != null) for (ScanResult result : results) dumpScanResult(result);
+                if (results != null) for (ScanResult result : results) collectScanResult(result);
             }
             @Override public void onScanFailed(int errorCode) {
                 scanRunning = false;
@@ -214,7 +230,42 @@ public class MainActivity extends Activity {
         try { bleScanner.stopScan(bleScanCallback); }
         catch (Throwable t) { append("停止扫描时出现异常：" + describe(t)); }
         scanRunning = false;
+        renderBleEvidenceResults();
+    }
+
+    private void collectScanResult(ScanResult result) {
+        BluetoothDevice device = result.getDevice();
+        String address = safeAddress(device);
+        if (bleSeenAddresses.add(address)) bleUniqueDeviceCount++;
+        ScanRecord record = result.getScanRecord();
+        String advertisedName = record == null ? "" : record.getDeviceName();
+        String systemName = safeName(device);
+        boolean paired = bondedAddresses.contains(address);
+        boolean namedMatch = isEarphoneName(advertisedName) || isEarphoneName(systemName);
+        if (!paired && !namedMatch) return;
+        ScanResult previous = bleResults.get(address);
+        if (previous == null || result.getRssi() > previous.getRssi()) bleResults.put(address, result);
+    }
+
+    private boolean isEarphoneName(String name) {
+        if (name == null) return false;
+        String value = name.toLowerCase(Locale.ROOT);
+        return value.contains("earfeel") || value.contains("rose")
+                || value.contains("弱水") || value.contains("i7");
+    }
+
+    private void renderBleEvidenceResults() {
+        append("");
         append("========== BLE 扫描结束 ==========");
+        append("扫描到的不同设备数：" + bleUniqueDeviceCount);
+        append("筛选出的已配对设备/耳机候选数：" + bleResults.size());
+        if (bleResults.isEmpty()) {
+            append("本轮没有捕获到已配对设备或名称匹配耳机的广播。");
+            append("无需查看或发送其他设备的数据。确认 i7 开机并靠近手机后再试一次即可。");
+            return;
+        }
+        for (ScanResult result : bleResults.values()) dumpScanResult(result);
+        append("========== 以上仅为筛选结果 ==========");
     }
 
     private void dumpScanResult(ScanResult result) {
