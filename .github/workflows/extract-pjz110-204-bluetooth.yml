@@ -46,9 +46,11 @@ jobs:
           original_read_at = HttpSource.read_at
           def read_at_with_retry(self, offset, length):
               for attempt in range(5):
-                  try: return original_read_at(self, offset, length)
+                  try:
+                      return original_read_at(self, offset, length)
                   except (httpx.TimeoutException, httpx.TransportError):
-                      if attempt == 4: raise
+                      if attempt == 4:
+                          raise
                       time.sleep(2 ** (attempt + 1))
           HttpSource.read_at = read_at_with_retry
           from payload_dumper.cli import main
@@ -56,11 +58,10 @@ jobs:
           PY
           python /tmp/run_dumper.py "$OTA_URL" -l --json | tee partition-list.json
           python /tmp/run_dumper.py "$OTA_URL" -p system -o images -j 1
-          mkdir -p extracted
+          mkdir -p extracted output
           fsck.erofs --extract=extracted images/system.img
           APK="extracted/system/app/Bluetooth/Bluetooth.apk"
           test -s "$APK"
-          mkdir -p output
           cp "$APK" output/Bluetooth-15.0.0.204.apk
           sha256sum "$APK" | tee output/sha256.txt
           for lib in system/lib64/libbluetooth_jni.so system/lib/libbluetooth_jni.so system/lib64/libbluetooth.so system/lib/libbluetooth.so; do
@@ -70,35 +71,10 @@ jobs:
             fi
           done
           sha256sum output/*.so > output/native-sha256.txt 2>/dev/null || true
-          unzip -p "$APK" META-INF/com/android/build/gradle/app-metadata.properties > output/apk-metadata.txt 2>/dev/null || true
-      - name: Inspect package signature and manifest
+      - name: Inspect APK signature and manifest
         run: |
           unzip -p output/Bluetooth-15.0.0.204.apk META-INF/CERT.RSA > output/cert.rsa || true
           keytool -printcert -file output/cert.rsa > output/signature.txt 2>&1 || true
-          echo "Signature metadata collection completed; extracted APK is retained even if v1 certificate metadata is absent."
-          unzip -Z1 output/Bluetooth-15.0.0.204.apk | grep -E '^META-INF/.*\\.(RSA|DSA|EC)      - name: Decompile relevant Bluetooth Java logic
-        run: |
-          curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
-          mkdir -p /tmp/jadx
-          unzip -q /tmp/jadx.zip -d /tmp/jadx
-          chmod +x /tmp/jadx/bin/jadx
-          /tmp/jadx/bin/jadx --show-bad-code -d output/jadx output/Bluetooth-15.0.0.204.apk >/tmp/jadx.log 2>&1 || true
-          grep -RniE 'processInitProfilePriorities|isLeAudioAllowed|isLeAudioDevice|OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY' output/jadx > output/leaudio-gates.txt || true
-          mkdir -p output/classes
-          for rel in com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java com/android/bluetooth/le_audio/LeAudioService.java com/android/bluetooth/btservice/PhonePolicy.java com/android/bluetooth/btservice/AdapterService.java com/android/bluetooth/btservice/RemoteDevices.java com/android/bluetooth/btservice/OplusLeAdapterService.java; do
-            if [ -f "output/jadx/sources/$rel" ]; then mkdir -p "output/classes/$(dirname "$rel")"; cp "output/jadx/sources/$rel" "output/classes/$rel"; fi
-          done
-          cp output/jadx/resources/AndroidManifest.xml output/AndroidManifest.xml 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pjz110-15.0.0.204-bluetooth-analysis
-          path: |
-            output/
-            partition-list.json
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 1
- > output/cert-files.txt || true
       - name: Decompile relevant Bluetooth Java logic
         run: |
           curl -L --retry 3 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
@@ -109,7 +85,10 @@ jobs:
           grep -RniE 'processInitProfilePriorities|isLeAudioAllowed|isLeAudioDevice|OplusLeAudioWhiteList|handleOplusDevicePropertyChangedUuids|BYPASS_LE_AUDIO_ALLOWLIST_PROPERTY' output/jadx > output/leaudio-gates.txt || true
           mkdir -p output/classes
           for rel in com/oplus/bluetooth/leaudio/OplusLeAudioRemoteDevice.java com/android/bluetooth/le_audio/LeAudioService.java com/android/bluetooth/btservice/PhonePolicy.java com/android/bluetooth/btservice/AdapterService.java com/android/bluetooth/btservice/RemoteDevices.java com/android/bluetooth/btservice/OplusLeAdapterService.java; do
-            if [ -f "output/jadx/sources/$rel" ]; then mkdir -p "output/classes/$(dirname "$rel")"; cp "output/jadx/sources/$rel" "output/classes/$rel"; fi
+            if [ -f "output/jadx/sources/$rel" ]; then
+              mkdir -p "output/classes/$(dirname "$rel")"
+              cp "output/jadx/sources/$rel" "output/classes/$rel"
+            fi
           done
           cp output/jadx/resources/AndroidManifest.xml output/AndroidManifest.xml 2>/dev/null || true
       - uses: actions/upload-artifact@v4
