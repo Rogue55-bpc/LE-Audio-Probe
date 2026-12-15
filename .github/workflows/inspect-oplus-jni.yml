@@ -108,6 +108,8 @@ jobs:
           from capstone.arm64 import *
           path="prior/matches/system/system/lib64/libbluetooth_jni.so"
           targets=[(0x432590,0x260),(0x432838,0x300),(0x432a0c,0x400),(0x432ce8,0x260),(0x432e50,0x220),
+                   (0x4330b8,0x500),(0x432590,0x300),(0x432838,0x300),
+                   (0xdf7860,0x180),(0xdf7900,0x180),(0xdf7930,0x180),(0x3d21b4,0x180),
                    (0xdaf2f0,0x260),(0xd808a8,0x220),(0xd945bc,0x220),
                    (0xd9b9d0,0x180),(0xd9bbc8,0x180),(0xd9c634,0x140),
                    (0xd9c794,0x1c0),(0xdbacc8,0x140)]
@@ -152,6 +154,23 @@ jobs:
           find bt-src/sources -iname '*OplusBtNativeChannelUtils*' -o -iname '*NativeChannel*' | head -n 100 || true
 
 
+      - name: Decode JNI registration signatures
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from elftools.elf.elffile import ELFFile
+          path="prior/matches/system/system/lib64/libbluetooth_jni.so"
+          addrs=[0xaa361,0x8e0ce,0xcdca9,0x1f7fb,0x8dc75,0x1174b,0xe2a06,0x6b0f6,0x1f386,0x485bd]
+          with open(path,"rb") as f:
+            elf=ELFFile(f)
+            loads=[x for x in elf.iter_segments() if x["p_type"]=="PT_LOAD"]
+            for va in addrs:
+              seg=next((x for x in loads if x["p_vaddr"]<=va<x["p_vaddr"]+x["p_filesz"]),None)
+              if not seg: print(hex(va),"not mapped"); continue
+              off=seg["p_offset"]+va-seg["p_vaddr"]
+              f.seek(off)
+              print(hex(va),repr(f.read(160).split(b"\\0",1)[0]))
+          PY
       - name: Trace Native interop singleton and vtable references
         run: |
           set -euo pipefail
