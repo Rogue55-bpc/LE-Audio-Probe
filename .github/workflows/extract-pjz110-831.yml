@@ -135,6 +135,15 @@ jobs:
           cat reports/matched-files.txt
           echo "File scan errors (if any):"
           cat reports/scan-errors.txt || true
+          # Preserve the OPLUS Bluetooth feature-extension JAR used by OplusBTFactory.
+          PLUGIN="extracted/system_ext/framework/oplus_bluetooth_common_ext.jar"
+          if [ -f "$PLUGIN" ]; then
+            mkdir -p matches/system_ext/framework
+            cp "$PLUGIN" matches/system_ext/framework/
+            echo "Found OPLUS Bluetooth extension: $PLUGIN ($(stat -c %s "$PLUGIN") bytes)" | tee -a reports/matched-files.txt
+          else
+            echo "MISSING: $PLUGIN" | tee -a reports/matched-files.txt
+          fi
           test -n "$(find matches -type f -print -quit)"
 
       - name: Upload focused analysis bundle
