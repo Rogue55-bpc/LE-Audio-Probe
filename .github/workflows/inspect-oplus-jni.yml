@@ -155,6 +155,7 @@ jobs:
 
 
       - name: Inspect extracted OPLUS JAR inventory and interop bridge
+        id: jar_inventory
         run: |
           set -euo pipefail
           echo "=== All candidate framework JARs ==="
