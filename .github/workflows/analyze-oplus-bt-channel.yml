@@ -36,7 +36,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y apktool default-jre-headless ripgrep
           mkdir -p report
-          apktool d -f input/Bluetooth.apk -o decoded > report/apktool.log 2>&1
+          set +e
+          apktool d -f -r input/Bluetooth.apk -o decoded > report/apktool.log 2>&1
+          APKTOOL_RC=$?
+          set -e
+          echo "APKTOOL_EXIT=$APKTOOL_RC"
+          cat report/apktool.log
+          test -d decoded/smali || { echo "No decoded smali directory"; exit 1; }
           {
             echo "===== MANIFEST COMPONENTS ====="
             rg -n -i -C 3 'exported=|permission=|service|receiver|provider|activity' decoded/AndroidManifest.xml || true
