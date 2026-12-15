@@ -60,6 +60,23 @@ jobs:
             rg -n -i -C 2 'bluetooth|controller|allowlist|allow_list|audio' "$f" || true
           done < report/relevant-xml-files.txt > report/relevant-xml-content.txt
 
+          # Print exact implementation paths and look for alternate entry points.
+          {
+            echo "===== CONTROLLER ISAVAILABLE / PROPERTY HANDLER ====="
+            sed -n '130,205p' decoded/smali_classes3/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali
+            echo "===== CONTROLLER PREFERENCE / SETTER ====="
+            sed -n '100,145p' decoded/smali_classes3/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali
+            sed -n '360,430p' decoded/smali_classes3/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali
+            echo "===== DASHBOARD BLUETOOTH CONTROLLER REGISTRATION ====="
+            sed -n '850,915p' decoded/smali_classes3/com/android/settings/development/DevelopmentSettingsDashboardFragment.smali
+            echo "===== ALL BYPASS PROPERTY REFERENCES ====="
+            rg -n -F 'persist.bluetooth.leaudio.bypass_allow_list' decoded/smali* decoded/res || true
+            echo "===== ALL CONTROLLER CLASS REFERENCES ====="
+            rg -n -F 'BluetoothLeAudioAllowListPreferenceController' decoded/smali* decoded/res || true
+            echo "===== ANY ALTERNATE PROPERTY SETTER REFERENCES ====="
+            rg -n -F 'persist.bluetooth.leaudio.bypass_allow_list' decoded/smali* -g '!**/BluetoothLeAudioAllowListPreferenceController.smali' || true
+          } > report/implementation-and-alternate-entrypoints.txt
+
           # Extract controller availability and registration-related smali context.
           rg -n -F -C 10 'isAvailable()Z' decoded/smali*/com/android/settings/development/BluetoothLeAudioAllowListPreferenceController.smali > report/controller-availability.txt 2>/dev/null || true
           rg -n -F -C 8 'BluetoothLeAudioAllowListPreferenceController' decoded/smali* > report/controller-registration-smali.txt 2>/dev/null || true
